@@ -33,6 +33,8 @@ public sealed class TeleportClient : IDisposable
     public event Action<PeerRecord>? PeerUpdated;
     public event Action<string>? PeerRemoved;
     public event Action<string, bool>? RemoteStealthChanged;
+    public event Action<BeamedTextMessage>? TextBeamed;
+    public event Action<IncomingTransferPromptEvent>? IncomingTransferPrompt;
     public event Action<string>? EngineError;
 
     public static string GetCoreVersion()
@@ -144,6 +146,18 @@ public sealed class TeleportClient : IDisposable
                     if (root.TryGetProperty("endpoint_id", out var seid) && root.TryGetProperty("enabled", out var sen))
                     {
                         RemoteStealthChanged?.Invoke(seid.GetString() ?? "", sen.GetBoolean());
+                    }
+                    break;
+                case "text_beamed":
+                    {
+                        var beam = root.Deserialize<BeamedTextMessage>(JsonOpts);
+                        if (beam is not null) TextBeamed?.Invoke(beam);
+                    }
+                    break;
+                case "incoming_transfer_prompt":
+                    {
+                        var prompt = root.Deserialize<IncomingTransferPromptEvent>(JsonOpts);
+                        if (prompt is not null) IncomingTransferPrompt?.Invoke(prompt);
                     }
                     break;
                 case "error":
@@ -308,6 +322,34 @@ public sealed class TeleportClient : IDisposable
 
     public Task<JsonElement> ExportDiagnosticsAsync() =>
         SendCommandAsync<JsonElement>(new { type = "export_diagnostics" });
+
+    public Task<ThumbnailPayload> GetRemoteThumbnailAsync(string endpointId, string relPath, uint maxPx = 256) =>
+        SendCommandAsync<ThumbnailPayload>(new
+        {
+            type = "get_remote_thumbnail",
+            endpoint_id = endpointId,
+            rel_path = relPath,
+            max_px = maxPx
+        });
+
+    public Task<JsonElement> BeamTextAsync(string endpointId, string text) =>
+        SendCommandAsync<JsonElement>(new
+        {
+            type = "beam_text",
+            endpoint_id = endpointId,
+            text
+        });
+
+    public Task<JsonElement> RespondIncomingTransferAsync(string transferId, bool accept) =>
+        SendCommandAsync<JsonElement>(new
+        {
+            type = "respond_incoming_transfer",
+            transfer_id = transferId,
+            accept
+        });
+
+    public Task<JsonElement> ReconnectPeersAsync() =>
+        SendCommandAsync<JsonElement>(new { type = "reconnect_peers" });
 
     public TeleportPullStream OpenPullStream(string endpointId, string remoteRelPath, ulong offset = 0)
     {

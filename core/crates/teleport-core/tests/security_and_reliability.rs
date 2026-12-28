@@ -95,6 +95,7 @@ async fn unpaired_peer_cannot_list_push_or_pull() {
             total_bytes: 5,
             blake3_hash: None,
             modified_unix_ms: 0,
+            compression: None,
         }),
     )
     .await;
@@ -110,6 +111,7 @@ async fn unpaired_peer_cannot_list_push_or_pull() {
             transfer_id: "rogue-pull".into(),
             rel_path: "secret.txt".into(),
             offset: 0,
+            accept_compression: false,
         }),
     )
     .await;

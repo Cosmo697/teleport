@@ -15,6 +15,8 @@ public partial class App : Application
 {
     private SingleInstanceIpc? _ipc;
     private GlobalHotkeyService? _hotkeys;
+    private WindowsToastService? _toasts;
+    private PowerAndNetworkWatcher? _powerWatcher;
     private PortalViewModel? _vm;
     private PortalWindow? _window;
     private TrayIcon? _trayIcon;
@@ -39,7 +41,9 @@ public partial class App : Application
                 _ipc = new SingleInstanceIpc("default");
                 if (!_ipc.IsPrimary)
                 {
-                    string msg = args.PairUri is not null ? args.PairUri : "SHOW";
+                    string msg = args.SendPath is not null
+                        ? "SEND:" + args.SendPath
+                        : (args.PairUri is not null ? args.PairUri : "SHOW");
                     SingleInstanceIpc.TryForwardToPrimary(msg, "default");
                     desktop.Shutdown();
                     return;
@@ -59,7 +63,12 @@ public partial class App : Application
                 EnableMdns: args.LocalOnly ? false : null));
 
             _hotkeys = new GlobalHotkeyService();
+            _toasts = new WindowsToastService();
+            _powerWatcher = new PowerAndNetworkWatcher();
             _vm = new PortalViewModel(client, _hotkeys);
+            _vm.NativeToastRequested += (title, message, onClick) =>
+                _toasts.Show(title, message, onClick is null ? null : () => Dispatcher.UIThread.Post(onClick));
+            _powerWatcher.ReconnectRequested += () => _ = _vm.ReconnectPeersAsync();
             _window = new PortalWindow(_vm);
             _vm.SettingsVm.RequestAppShutdown = () => Dispatcher.UIThread.Post(() =>
             {
@@ -73,7 +82,14 @@ public partial class App : Application
             {
                 _ipc.MessageReceived += msg => Dispatcher.UIThread.Post(() =>
                 {
-                    _ = _vm.HandleIncomingUriAsync(msg);
+                    if (msg.StartsWith("SEND:", StringComparison.Ordinal))
+                    {
+                        _ = _vm.HandleSendFromExplorerAsync(msg[5..]);
+                    }
+                    else
+                    {
+                        _ = _vm.HandleIncomingUriAsync(msg);
+                    }
                 });
             }
 
@@ -85,6 +101,10 @@ public partial class App : Application
                 if (args.PairUri is not null)
                 {
                     Dispatcher.UIThread.Post(() => _ = _vm.HandleIncomingUriAsync(args.PairUri));
+                }
+                else if (args.SendPath is not null)
+                {
+                    Dispatcher.UIThread.Post(() => _ = _vm.HandleSendFromExplorerAsync(args.SendPath));
                 }
             });
 
@@ -100,6 +120,8 @@ public partial class App : Application
                     _trayIcon.IsVisible = false;
                     _trayIcon.Dispose();
                 }
+                _powerWatcher?.Dispose();
+                _toasts?.Dispose();
                 _vm?.Dispose();
                 _ipc?.Dispose();
             };
@@ -207,7 +229,7 @@ public partial class App : Application
         }
     }
 
-    private sealed record LaunchArgs(
+    public sealed record LaunchArgs(
         string DataDir,
         string ShareDir,
         string DisplayName,
@@ -215,9 +237,10 @@ public partial class App : Application
         bool LocalOnly,
         bool NoDpapi,
         bool StartInTray,
-        string? PairUri);
+        string? PairUri,
+        string? SendPath);
 
-    private static LaunchArgs ParseArgs(string[] args)
+    public static LaunchArgs ParseArgs(string[] args)
     {
         string defaultData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Teleport");
         string defaultShare = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "TeleportShare");
@@ -229,6 +252,7 @@ public partial class App : Application
         bool noDpapi = false;
         bool startInTray = false;
         string? pairUri = null;
+        string? sendPath = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -239,9 +263,10 @@ public partial class App : Application
             else if (a == "--local-only") { localOnly = true; }
             else if (a == "--no-dpapi") { noDpapi = true; }
             else if (a == "--tray") { startInTray = true; }
+            else if (a == "--send" && i + 1 < args.Length) { sendPath = args[++i]; }
             else if (a.StartsWith("teleport://pair/", StringComparison.OrdinalIgnoreCase)) { pairUri = a; }
         }
 
-        return new LaunchArgs(dataDir, shareDir, displayName, hasCustom, localOnly, noDpapi, startInTray, pairUri);
+        return new LaunchArgs(dataDir, shareDir, displayName, hasCustom, localOnly, noDpapi, startInTray, pairUri, sendPath);
     }
 }

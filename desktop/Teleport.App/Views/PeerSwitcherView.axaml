@@ -83,20 +83,32 @@
             </ItemsControl>
           </StackPanel>
 
-          <!-- Share My Invite Code -->
+          <!-- Share My Invite Code + Gold QR Code -->
           <Border Background="#10FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="9" Padding="10">
-            <StackPanel Spacing="7">
-              <TextBlock Text="Invite a Friend (Works Anywhere)" FontSize="11.5" FontWeight="SemiBold" Foreground="#E2E8F0" />
-              <TextBox Classes="portalInput mono"
-                       Text="{Binding MyInviteTicket}"
-                       IsReadOnly="True"
-                       FontSize="10.5"
-                       Watermark="Generating invite ticket..." />
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <Button Classes="accentBtn" Content="Copy Invite Link" Command="{Binding CopyMyInviteCommand}" />
-                <Button Classes="pillBtn" Content="New Code" Command="{Binding RefreshInviteTicketCommand}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <StackPanel Spacing="7" VerticalAlignment="Center">
+                <TextBlock Text="Invite a Friend (Works Anywhere)" FontSize="11.5" FontWeight="SemiBold" Foreground="#E2E8F0" />
+                <TextBox Classes="portalInput mono"
+                         Text="{Binding MyInviteTicket}"
+                         IsReadOnly="True"
+                         FontSize="10"
+                         Watermark="Generating invite ticket..." />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Classes="accentBtn" Content="Copy Invite Link" Command="{Binding CopyMyInviteCommand}" />
+                  <Button Classes="pillBtn" Content="New Code" Command="{Binding RefreshInviteTicketCommand}" />
+                </StackPanel>
               </StackPanel>
-            </StackPanel>
+              <Border Grid.Column="1"
+                      IsVisible="{Binding HasInviteQr}"
+                      CornerRadius="8"
+                      BorderBrush="#55D4AF37"
+                      BorderThickness="1"
+                      Background="#141518"
+                      Padding="3"
+                      VerticalAlignment="Center">
+                <Image Source="{Binding MyInviteQrBitmap}" Width="88" Height="88" Stretch="Uniform" />
+              </Border>
+            </Grid>
           </Border>
 
           <!-- Paste Friend Invite Code -->
@@ -106,7 +118,7 @@
               <TextBox Classes="portalInput mono"
                        Text="{Binding PasteTicketText}"
                        FontSize="10.5"
-                       Watermark="teleport://pair/..." />
+                       Watermark="teleport://pair/... or @handle" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                 <StackPanel Spacing="3">
                   <TextBlock Text="Folder Mapping" FontSize="10" Foreground="#94A3B8" />

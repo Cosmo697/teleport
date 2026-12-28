@@ -147,6 +147,26 @@ pub enum ControlMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    GetThumbnailReq {
+        req_id: u64,
+        rel_path: String,
+        max_px: u32,
+    },
+    GetThumbnailResp {
+        req_id: u64,
+        mime: String,
+        data_b64: String,
+        width: u32,
+        height: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    BeamText {
+        id: String,
+        text: String,
+        sender_name: String,
+        timestamp_unix_ms: u64,
+    },
     StealthStatus {
         enabled: bool,
     },
@@ -166,6 +186,8 @@ pub struct PushOffer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blake3_hash: Option<String>,
     pub modified_unix_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compression: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -175,6 +197,8 @@ pub struct PushReply {
     pub resolved_rel_path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compression: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -182,6 +206,8 @@ pub struct PullRequest {
     pub transfer_id: String,
     pub rel_path: String,
     pub offset: u64,
+    #[serde(default)]
+    pub accept_compression: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -193,6 +219,8 @@ pub struct PullReply {
     pub modified_unix_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compression: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

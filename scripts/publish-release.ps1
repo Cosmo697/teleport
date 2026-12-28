@@ -1,6 +1,8 @@
 param(
-    [string]$Version = "0.3.0",
-    [switch]$SkipTests
+    [string]$Version = "0.4.0",
+    [switch]$SkipTests,
+    [string]$CertThumbprint = "",
+    [string]$TimestampUrl = "http://timestamp.digicert.com"
 )
 
 $ErrorActionPreference = "Stop"
@@ -79,6 +81,17 @@ if ($Iscc -and (Test-Path $IssPath)) {
     & $Iscc "/DMyAppVersion=$Version" $IssPath
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
+    }
+    if (-not [string]::IsNullOrWhiteSpace($CertThumbprint)) {
+        $SetupExe = Join-Path $DistRoot "Teleport-$Version-win-x64-setup.exe"
+        $Signtool = Get-Command "signtool.exe" -ErrorAction SilentlyContinue
+        if ($Signtool -and (Test-Path $SetupExe)) {
+            Write-Host "==> Signing $SetupExe with certificate $CertThumbprint..." -ForegroundColor Cyan
+            & $Signtool.Source sign /sha1 $CertThumbprint /fd SHA256 /tr $TimestampUrl /td SHA256 $SetupExe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        } else {
+            Write-Host "==> signtool.exe not found; skipping Authenticode signing." -ForegroundColor Yellow
+        }
     }
 } else {
     Write-Host "==> Inno Setup (ISCC.exe) not found; skipping .exe installer build." -ForegroundColor Yellow

@@ -3,6 +3,7 @@ pub mod engine;
 pub mod identity;
 pub mod sandbox;
 pub mod storage;
+pub mod thumbnails;
 pub mod transfer;
 pub mod watcher;
 

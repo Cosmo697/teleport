@@ -186,6 +186,14 @@ pub struct AppSettings {
     pub portal_width: f64,
     pub portal_height: f64,
     pub update_repo: String,
+
+    // v0.4.0 additions
+    #[serde(default = "default_true")]
+    pub enable_compression: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub my_handle: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -225,6 +233,10 @@ impl Default for AppSettings {
             portal_width: 380.0,
             portal_height: 500.0,
             update_repo: "Cosmo697/teleport".into(),
+
+            enable_compression: true,
+            directory_url: None,
+            my_handle: None,
         }
     }
 }
@@ -342,10 +354,37 @@ pub enum CoreCommand {
         limit: u32,
     },
     ExportDiagnostics,
+    GetRemoteThumbnail {
+        endpoint_id: String,
+        rel_path: String,
+        #[serde(default = "default_thumb_px")]
+        max_px: u32,
+    },
+    BeamText {
+        endpoint_id: String,
+        text: String,
+    },
+    RespondIncomingTransfer {
+        transfer_id: String,
+        accept: bool,
+    },
+    ReconnectPeers,
 }
 
 fn default_history_limit() -> u32 {
     100
+}
+
+fn default_thumb_px() -> u32 {
+    256
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ThumbnailPayload {
+    pub mime: String,
+    pub data_b64: String,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// Async events pushed from Rust engine to C# UI / CLI.
@@ -391,6 +430,20 @@ pub enum CoreEvent {
     },
     TransferUpdated {
         progress: TransferProgress,
+    },
+    TextBeamed {
+        id: String,
+        peer_id: String,
+        peer_name: String,
+        text: String,
+        timestamp_unix_ms: u64,
+    },
+    IncomingTransferPrompt {
+        transfer_id: String,
+        peer_id: String,
+        peer_name: String,
+        rel_path: String,
+        total_bytes: u64,
     },
     Error {
         message: String,

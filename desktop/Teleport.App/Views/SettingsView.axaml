@@ -55,6 +55,7 @@
               </StackPanel>
               <CheckBox Content="Always on top by default" IsChecked="{Binding AlwaysOnTop}" FontSize="12" Foreground="#CBD5E1" />
               <CheckBox Content="Launch on Windows startup" IsChecked="{Binding LaunchOnStartup}" FontSize="12" Foreground="#CBD5E1" />
+              <CheckBox Content="Add &quot;Send with Teleport&quot; to Explorer menu" IsChecked="{Binding EnableExplorerContextMenu}" FontSize="12" Foreground="#CBD5E1" />
               <Button Classes="pillBtn" Content="Register teleport:// Link Handler" Command="{Binding RegisterUriProtocolCommand}" />
               <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="8" Padding="9" Margin="0,4,0,0">
                 <StackPanel Spacing="6">
@@ -115,11 +116,23 @@
               </Grid>
               <CheckBox Content="Enable LAN / Tailscale mDNS discovery" IsChecked="{Binding EnableMdns}" FontSize="12" Foreground="#CBD5E1" />
               <CheckBox Content="Allow encrypted relay fallback (NAT traversal)" IsChecked="{Binding AllowRelay}" FontSize="12" Foreground="#CBD5E1" />
+              <CheckBox Content="Smart deflate compression for text &amp; code" IsChecked="{Binding EnableCompression}" FontSize="12" Foreground="#CBD5E1" />
               <CheckBox Content="Allow peers to delete files in my share" IsChecked="{Binding AllowDelete}" FontSize="12" Foreground="#CBD5E1" />
               <StackPanel Spacing="3">
                 <TextBlock Text="Custom Self-Hosted Relay URL (optional)" FontSize="11" Foreground="#94A3B8" />
                 <TextBox Classes="portalInput mono" Text="{Binding CustomRelayUrl}" FontSize="10.5" Watermark="https://relay.yourdomain.com" />
               </StackPanel>
+              <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="8" Padding="9">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="@HANDLE DIRECTORY (OPTIONAL)" FontSize="9.5" FontWeight="SemiBold" Foreground="#D4AF37" LetterSpacing="1.1" />
+                  <TextBox Classes="portalInput mono" Text="{Binding DirectoryUrl}" FontSize="10.5" Watermark="https://dir.yourdomain.com" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBox Classes="portalInput mono" Text="{Binding MyHandle}" FontSize="10.5" Watermark="@yourhandle" />
+                    <Button Grid.Column="1" Classes="pillBtn" Content="Register" Command="{Binding RegisterHandleCommand}" />
+                  </Grid>
+                  <TextBlock Text="{Binding DirectoryStatusText}" IsVisible="{Binding DirectoryStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" FontSize="10" Foreground="#E8C868" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
               <Button Classes="pillBtn" Content="Export Diagnostics Bundle" Command="{Binding ExportDiagnosticsCommand}" />
             </StackPanel>
 

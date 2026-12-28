@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use iroh::address_lookup::MemoryLookup;
 use iroh::endpoint::{presets, Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, TransportAddr};
@@ -14,7 +15,7 @@ use teleport_protocol::{
     read_frame, write_frame, AppSettings, ConnectionMode, ControlMsg, CoreCommand, CoreEvent,
     DiagnosticsReport, DiagnosticsTransferSummary, DirListingResult, EngineConfig, FolderMapping,
     Hello, InviteTicket, PairRequest, PairResponse, PairResult, PathTelemetry, PeerPermission,
-    PeerRecord, PendingPairRequest, SelfInfo, StreamHeader, TransferDirection,
+    PeerRecord, PendingPairRequest, SelfInfo, StreamHeader, ThumbnailPayload, TransferDirection,
     TransferHistoryRecord, TransferState, PROTOCOL_VERSION, TELEPORT_ALPN,
 };
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
@@ -27,11 +28,14 @@ use crate::sandbox::{
     cleanup_expired_files, list_dir, resolve_jailed_path, resolve_peer_root, sanitize_folder_name,
 };
 use crate::storage::Store;
+use crate::thumbnails::ThumbnailCache;
 use crate::transfer::{
     open_pull_stream, pull_file_to_disk, receive_file, send_file, serve_pull, BandwidthLimiter,
     PullHandle,
 };
 use crate::watcher::ShareWatcher;
+
+const MAX_BEAM_TEXT_BYTES: usize = 256 * 1024;
 
 struct PendingApproval {
     request: PendingPairRequest,
@@ -43,6 +47,7 @@ struct ControlSession {
     send: AsyncMutex<SendStream>,
     pending_list: Mutex<HashMap<u64, oneshot::Sender<ControlMsg>>>,
     pending_simple: Mutex<HashMap<u64, oneshot::Sender<ControlMsg>>>,
+    pending_thumb: Mutex<HashMap<u64, oneshot::Sender<ControlMsg>>>,
     next_req_id: AtomicU64,
     watch_subscribed: AtomicBool,
 }
@@ -69,6 +74,8 @@ pub struct TeleportEngine {
     connections: AsyncMutex<HashMap<EndpointId, Connection>>,
     control_sessions: AsyncMutex<HashMap<EndpointId, Arc<ControlSession>>>,
     active_cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    pending_incoming_transfers: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
+    thumb_cache: Arc<ThumbnailCache>,
     watcher: Mutex<Option<ShareWatcher>>,
     mdns: Mutex<Option<MdnsDiscovery>>,
     shutdown_flag: AtomicBool,
@@ -181,6 +188,8 @@ impl TeleportEngine {
             connections: AsyncMutex::new(HashMap::new()),
             control_sessions: AsyncMutex::new(HashMap::new()),
             active_cancels: Mutex::new(HashMap::new()),
+            pending_incoming_transfers: Arc::new(Mutex::new(HashMap::new())),
+            thumb_cache: Arc::new(ThumbnailCache::new()),
             watcher: Mutex::new(watcher),
             mdns: Mutex::new(mdns),
             shutdown_flag: AtomicBool::new(false),
@@ -208,6 +217,14 @@ impl TeleportEngine {
         tokio::spawn(async move {
             cleanup_engine.auto_cleanup_loop().await;
         });
+
+        // Live peer presence & exponential backoff auto-reconnect loop
+        if !engine.config.local_only {
+            let presence_engine = engine.clone();
+            tokio::spawn(async move {
+                presence_engine.presence_loop().await;
+            });
+        }
 
         info!(
             endpoint_id = %engine.endpoint.id(),
@@ -569,12 +586,14 @@ impl TeleportEngine {
                     .insert(tx_id.clone(), cancel.clone());
                 let cb = self.event_cb.clone();
                 let progress_cb = move |progress| cb(CoreEvent::TransferUpdated { progress });
+                let enable_compression = self.settings.read().unwrap().enable_compression;
                 let res = send_file(
                     &conn,
                     &endpoint_id,
                     tx_id.clone(),
                     &PathBuf::from(&local_path),
                     remote_rel_path.clone(),
+                    enable_compression,
                     &self.upload_limiter,
                     cancel,
                     &progress_cb,
@@ -635,12 +654,14 @@ impl TeleportEngine {
                     .insert(tx_id.clone(), cancel.clone());
                 let cb = self.event_cb.clone();
                 let progress_cb = move |progress| cb(CoreEvent::TransferUpdated { progress });
+                let enable_compression = self.settings.read().unwrap().enable_compression;
                 let res = pull_file_to_disk(
                     &conn,
                     &endpoint_id,
                     tx_id.clone(),
                     remote_rel_path.clone(),
                     &PathBuf::from(&local_dest_path),
+                    enable_compression,
                     &self.download_limiter,
                     cancel,
                     &progress_cb,
@@ -704,6 +725,208 @@ impl TeleportEngine {
                 let report = self.build_diagnostics_report().await?;
                 Ok(serde_json::to_value(report)?)
             }
+            CoreCommand::GetRemoteThumbnail {
+                endpoint_id,
+                rel_path,
+                max_px,
+            } => {
+                let payload = self
+                    .get_remote_thumbnail(&endpoint_id, &rel_path, max_px)
+                    .await?;
+                Ok(serde_json::to_value(payload)?)
+            }
+            CoreCommand::BeamText { endpoint_id, text } => {
+                if text.len() > MAX_BEAM_TEXT_BYTES {
+                    bail!("beamed text exceeds 256 KB limit");
+                }
+                let sender_name = self.settings.read().unwrap().display_name.clone();
+                let id = Uuid::new_v4().to_string();
+                let ts = now_unix_ms();
+                let session = self.ensure_control_session(&endpoint_id).await?;
+                session
+                    .send_msg(&ControlMsg::BeamText {
+                        id: id.clone(),
+                        text,
+                        sender_name,
+                        timestamp_unix_ms: ts,
+                    })
+                    .await?;
+                Ok(serde_json::json!({ "id": id, "sent": true }))
+            }
+            CoreCommand::RespondIncomingTransfer {
+                transfer_id,
+                accept,
+            } => {
+                let responded = if let Some(tx) = self
+                    .pending_incoming_transfers
+                    .lock()
+                    .unwrap()
+                    .remove(&transfer_id)
+                {
+                    let _ = tx.send(accept);
+                    true
+                } else {
+                    false
+                };
+                Ok(serde_json::json!({ "responded": responded }))
+            }
+            CoreCommand::ReconnectPeers => {
+                let count = self.reconnect_all_peers().await;
+                Ok(serde_json::json!({ "reconnected": count }))
+            }
+        }
+    }
+
+    async fn presence_loop(self: Arc<Self>) {
+        let mut backoff: HashMap<String, (u64, u64)> = HashMap::new(); // (next_attempt_ms, delay_ms)
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        loop {
+            if self.shutdown_flag.load(Ordering::Relaxed) {
+                break;
+            }
+            let now = now_unix_ms();
+            let peers = self.store.list_peers().unwrap_or_default();
+            for peer in peers {
+                if peer.permission == PeerPermission::Blocked {
+                    continue;
+                }
+                let Ok(eid) = EndpointId::from_str(&peer.endpoint_id) else {
+                    continue;
+                };
+                let existing = self.connections.lock().await.get(&eid).cloned();
+                if let Some(conn) = existing {
+                    if conn.close_reason().is_none() {
+                        let telemetry = inspect_telemetry(&conn);
+                        (self.event_cb)(CoreEvent::PeerConnected {
+                            endpoint_id: peer.endpoint_id.clone(),
+                            telemetry,
+                        });
+                        backoff.remove(&peer.endpoint_id);
+                        continue;
+                    }
+                }
+                if let Some((next_ms, _)) = backoff.get(&peer.endpoint_id) {
+                    if now < *next_ms {
+                        continue;
+                    }
+                }
+                let eng = self.clone();
+                let pid = peer.endpoint_id.clone();
+                let ok = tokio::time::timeout(
+                    Duration::from_secs(5),
+                    eng.ensure_connection(&pid),
+                )
+                .await
+                .map(|r| r.is_ok())
+                .unwrap_or(false);
+                if ok {
+                    backoff.remove(&peer.endpoint_id);
+                } else {
+                    let prev_delay = backoff.get(&peer.endpoint_id).map(|(_, d)| *d).unwrap_or(7_500);
+                    let next_delay = (prev_delay * 2).clamp(15_000, 120_000);
+                    backoff.insert(peer.endpoint_id, (now + next_delay, next_delay));
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(20)).await;
+        }
+    }
+
+    async fn reconnect_all_peers(self: &Arc<Self>) -> usize {
+        // Evict closed/stale connections first
+        {
+            let mut conns = self.connections.lock().await;
+            let stale: Vec<EndpointId> = conns
+                .iter()
+                .filter(|(_, c)| c.close_reason().is_some())
+                .map(|(k, _)| *k)
+                .collect();
+            for id in &stale {
+                conns.remove(id);
+            }
+            let mut sessions = self.control_sessions.lock().await;
+            for id in stale {
+                sessions.remove(&id);
+            }
+        }
+        let peers = self.store.list_peers().unwrap_or_default();
+        let mut tasks = Vec::new();
+        for peer in peers {
+            if peer.permission == PeerPermission::Blocked {
+                continue;
+            }
+            let eng = self.clone();
+            tasks.push(tokio::spawn(async move {
+                tokio::time::timeout(
+                    Duration::from_secs(5),
+                    eng.ensure_connection(&peer.endpoint_id),
+                )
+                .await
+                .map(|r| r.is_ok())
+                .unwrap_or(false)
+            }));
+        }
+        let mut ok_count = 0usize;
+        for t in tasks {
+            if matches!(t.await, Ok(true)) {
+                ok_count += 1;
+            }
+        }
+        ok_count
+    }
+
+    async fn get_remote_thumbnail(
+        self: &Arc<Self>,
+        endpoint_id: &str,
+        rel_path: &str,
+        max_px: u32,
+    ) -> Result<ThumbnailPayload> {
+        let id = EndpointId::from_str(endpoint_id).context("invalid endpoint_id")?;
+        let session = self.ensure_control_session(endpoint_id).await?;
+        let req_id = session.next_req_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        session.pending_thumb.lock().unwrap().insert(req_id, tx);
+        if let Err(e) = session
+            .send_msg(&ControlMsg::GetThumbnailReq {
+                req_id,
+                rel_path: rel_path.to_string(),
+                max_px: max_px.clamp(64, 512),
+            })
+            .await
+        {
+            self.control_sessions.lock().await.remove(&id);
+            return Err(e);
+        }
+        let resp = match tokio::time::timeout(Duration::from_secs(10), rx).await {
+            Ok(Ok(msg)) => msg,
+            Ok(Err(e)) => {
+                session.pending_thumb.lock().unwrap().remove(&req_id);
+                return Err(e.into());
+            }
+            Err(e) => {
+                session.pending_thumb.lock().unwrap().remove(&req_id);
+                return Err(e.into());
+            }
+        };
+        match resp {
+            ControlMsg::GetThumbnailResp {
+                mime,
+                data_b64,
+                width,
+                height,
+                error,
+                ..
+            } => {
+                if let Some(err) = error {
+                    bail!(err);
+                }
+                Ok(ThumbnailPayload {
+                    mime,
+                    data_b64,
+                    width,
+                    height,
+                })
+            }
+            _ => bail!("unexpected response to GetThumbnailReq"),
         }
     }
 
@@ -972,6 +1195,7 @@ impl TeleportEngine {
             send: AsyncMutex::new(send),
             pending_list: Mutex::new(HashMap::new()),
             pending_simple: Mutex::new(HashMap::new()),
+            pending_thumb: Mutex::new(HashMap::new()),
             next_req_id: AtomicU64::new(1),
             watch_subscribed: AtomicBool::new(false),
         });
@@ -1086,6 +1310,27 @@ impl TeleportEngine {
                             let _ = tx.send(msg);
                         }
                     }
+                    ControlMsg::GetThumbnailResp { req_id, .. } => {
+                        if let Some(tx) = session.pending_thumb.lock().unwrap().remove(&req_id) {
+                            let _ = tx.send(msg);
+                        }
+                    }
+                    ControlMsg::BeamText {
+                        id,
+                        text,
+                        sender_name,
+                        timestamp_unix_ms,
+                    } => {
+                        if text.len() <= MAX_BEAM_TEXT_BYTES {
+                            (self.event_cb)(CoreEvent::TextBeamed {
+                                id,
+                                peer_id: peer_id_str.clone(),
+                                peer_name: sender_name,
+                                text,
+                                timestamp_unix_ms,
+                            });
+                        }
+                    }
                     ControlMsg::FsDeltaEvent(delta) => {
                         (self.event_cb)(CoreEvent::RemoteFsDelta {
                             endpoint_id: peer_id_str.clone(),
@@ -1113,6 +1358,7 @@ impl TeleportEngine {
         // Fail any pending requests immediately instead of waiting for timeout.
         session.pending_list.lock().unwrap().clear();
         session.pending_simple.lock().unwrap().clear();
+        session.pending_thumb.lock().unwrap().clear();
     }
 
     async fn accept_loop(self: Arc<Self>) {
@@ -1215,6 +1461,7 @@ impl TeleportEngine {
                             resume_offset: 0,
                             resolved_rel_path: offer.rel_path,
                             reason: Some("peer is in stealth mode".into()),
+                            compression: None,
                         },
                     )
                     .await;
@@ -1225,6 +1472,43 @@ impl TeleportEngine {
                     peer.permission,
                     PeerPermission::FullPortal | PeerPermission::DropOnly
                 );
+                if can_write && settings.require_incoming_confirm {
+                    let (tx, rx) = oneshot::channel::<bool>();
+                    self.pending_incoming_transfers
+                        .lock()
+                        .unwrap()
+                        .insert(offer.transfer_id.clone(), tx);
+                    (self.event_cb)(CoreEvent::IncomingTransferPrompt {
+                        transfer_id: offer.transfer_id.clone(),
+                        peer_id: remote_id_str.clone(),
+                        peer_name: peer.display_name.clone(),
+                        rel_path: offer.rel_path.clone(),
+                        total_bytes: offer.total_bytes,
+                    });
+                    let accepted = matches!(
+                        tokio::time::timeout(Duration::from_secs(60), rx).await,
+                        Ok(Ok(true))
+                    );
+                    self.pending_incoming_transfers
+                        .lock()
+                        .unwrap()
+                        .remove(&offer.transfer_id);
+                    if !accepted {
+                        let _ = write_frame(
+                            &mut send,
+                            &teleport_protocol::PushReply {
+                                accepted: false,
+                                resume_offset: 0,
+                                resolved_rel_path: offer.rel_path,
+                                reason: Some("declined by recipient".into()),
+                                compression: None,
+                            },
+                        )
+                        .await;
+                        let _ = send.finish();
+                        return Ok(());
+                    }
+                }
                 let peer_root = resolve_peer_root(
                     &PathBuf::from(&settings.share_root),
                     &peer.folder_mapping,
@@ -1274,6 +1558,7 @@ impl TeleportEngine {
                             blake3_hash: None,
                             modified_unix_ms: 0,
                             reason: Some("peer is in stealth mode".into()),
+                            compression: None,
                         },
                     )
                     .await;
@@ -1614,6 +1899,95 @@ impl TeleportEngine {
                     };
                     let mut s = send.lock().await;
                     write_frame(&mut *s, &resp).await?;
+                }
+                ControlMsg::GetThumbnailReq {
+                    req_id,
+                    rel_path,
+                    max_px,
+                } => {
+                    let settings = self.settings.read().unwrap().clone();
+                    let resp = if settings.stealth_mode || peer.permission == PeerPermission::DropOnly
+                    {
+                        ControlMsg::GetThumbnailResp {
+                            req_id,
+                            mime: String::new(),
+                            data_b64: String::new(),
+                            width: 0,
+                            height: 0,
+                            error: Some("thumbnail permission denied".into()),
+                        }
+                    } else {
+                        let resolved = resolve_peer_root(
+                            &PathBuf::from(&settings.share_root),
+                            &peer.folder_mapping,
+                        )
+                        .and_then(|root| resolve_jailed_path(&root, &rel_path));
+                        match resolved {
+                            Ok(full_path) => {
+                                let cache = self.thumb_cache.clone();
+                                let res = tokio::task::spawn_blocking(move || {
+                                    cache.get_or_generate(&full_path, max_px)
+                                })
+                                .await;
+                                match res {
+                                    Ok(Ok((width, height, jpeg))) => ControlMsg::GetThumbnailResp {
+                                        req_id,
+                                        mime: "image/jpeg".into(),
+                                        data_b64: BASE64.encode(jpeg),
+                                        width,
+                                        height,
+                                        error: None,
+                                    },
+                                    Ok(Err(e)) => ControlMsg::GetThumbnailResp {
+                                        req_id,
+                                        mime: String::new(),
+                                        data_b64: String::new(),
+                                        width: 0,
+                                        height: 0,
+                                        error: Some(e.to_string()),
+                                    },
+                                    Err(e) => ControlMsg::GetThumbnailResp {
+                                        req_id,
+                                        mime: String::new(),
+                                        data_b64: String::new(),
+                                        width: 0,
+                                        height: 0,
+                                        error: Some(e.to_string()),
+                                    },
+                                }
+                            }
+                            Err(e) => ControlMsg::GetThumbnailResp {
+                                req_id,
+                                mime: String::new(),
+                                data_b64: String::new(),
+                                width: 0,
+                                height: 0,
+                                error: Some(e.to_string()),
+                            },
+                        }
+                    };
+                    let mut s = send.lock().await;
+                    write_frame(&mut *s, &resp).await?;
+                }
+                ControlMsg::BeamText {
+                    id,
+                    text,
+                    sender_name,
+                    timestamp_unix_ms,
+                } => {
+                    if text.len() <= MAX_BEAM_TEXT_BYTES {
+                        (self.event_cb)(CoreEvent::TextBeamed {
+                            id,
+                            peer_id: peer.endpoint_id.clone(),
+                            peer_name: if sender_name.trim().is_empty() {
+                                peer.display_name.clone()
+                            } else {
+                                sender_name
+                            },
+                            text,
+                            timestamp_unix_ms,
+                        });
+                    }
                 }
                 ControlMsg::Ping { ts_ms } => {
                     let mut s = send.lock().await;

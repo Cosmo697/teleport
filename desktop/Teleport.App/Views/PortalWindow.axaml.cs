@@ -19,7 +19,6 @@ public partial class PortalWindow : Window
     private const double PortalHeight = 500;
 
     private const int MaxPreviewCacheEntries = 16;
-    private const ulong MaxRemoteHoverImageBytes = 8 * 1024 * 1024;
 
     private readonly PortalViewModel _vm;
     private readonly Dictionary<string, (Bitmap Bitmap, string Meta)> _previewCache = new();
@@ -323,16 +322,13 @@ public partial class PortalWindow : Window
             {
                 _vm.SelectItem(item, isRemote: true, ctrl, shift);
             }
-            if (item.IsFile)
-            {
-                _dragCandidate = item;
-                _dragStartPoint = e.GetPosition(this);
-                _isDraggingOut = false;
-            }
+            _dragCandidate = item;
+            _dragStartPoint = e.GetPosition(this);
+            _isDraggingOut = false;
         }
     }
 
-    private void RemoteItem_PointerMoved(object? sender, PointerEventArgs e)
+    private async void RemoteItem_PointerMoved(object? sender, PointerEventArgs e)
     {
         if (_dragCandidate is null || _isDraggingOut) return;
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
@@ -352,7 +348,7 @@ public partial class PortalWindow : Window
             _isDraggingOut = true;
             try
             {
-                _vm.StartDragOut(item);
+                await _vm.StartDragOutAsync(item);
             }
             finally
             {
@@ -498,11 +494,22 @@ public partial class PortalWindow : Window
         {
             byte[] bytes = File.ReadAllBytes(fullPath);
             if (token.IsCancellationRequested) return Task.CompletedTask;
+            string ext = Path.GetExtension(item.Name).ToLowerInvariant();
             Dispatcher.UIThread.Post(() =>
             {
                 if (token.IsCancellationRequested || !_vm.IsNoOverlayOpen || _isDraggingOut) return;
                 try
                 {
+                    if (ext is ".gif" or ".webp")
+                    {
+                        var win = EnsureHoverPreviewWindow();
+                        if (win.TryShowAnimatedImage(bytes, item.Name, item.SizeLabel, isRemote: false))
+                        {
+                            win.PositionNearPortal(this, rowScreenY);
+                            if (!win.IsVisible) win.Show();
+                            return;
+                        }
+                    }
                     using var ms = new MemoryStream(bytes);
                     var bmp = new Bitmap(ms);
                     string meta = $"{bmp.PixelSize.Width} × {bmp.PixelSize.Height}  •  {item.SizeLabel}";
@@ -515,31 +522,50 @@ public partial class PortalWindow : Window
         else if (PortalViewModel.IsVideoMedia(item.Name))
         {
             var thumb = ShellThumbnailNative.TryGetThumbnailBgra(fullPath, 320, 240);
+            var mediaMeta = ShellThumbnailNative.TryGetMediaMetadata(fullPath)?.FormatSummary();
             if (token.IsCancellationRequested) return Task.CompletedTask;
             Dispatcher.UIThread.Post(() =>
             {
                 if (token.IsCancellationRequested || !_vm.IsNoOverlayOpen || _isDraggingOut) return;
+                string meta = !string.IsNullOrWhiteSpace(mediaMeta)
+                    ? $"{mediaMeta}  •  {item.SizeLabel}"
+                    : $"{item.Glyph}  •  {item.SizeLabel}";
                 if (thumb is { Width: > 0, Height: > 0 } t)
                 {
                     try
                     {
                         var wb = BgraBitmapHelper.CreateWriteableBitmap(t.Width, t.Height, t.BgraPixels);
-                        string meta = $"{item.Glyph}  •  {item.SizeLabel}";
                         PutCachedPreview(cacheKey, wb, meta);
                         ShowFloatingBitmap(wb, item.Name, meta, isRemote: false, rowScreenY);
                         return;
                     }
                     catch { }
                 }
-                ShowFloatingMediaCard(item.Glyph, item.Name, $"{item.Glyph}  •  {item.SizeLabel}", "Double-click to preview or open", isRemote: false, rowScreenY);
+                ShowFloatingMediaCard(item.Glyph, item.Name, meta, "Double-click to preview or open", isRemote: false, rowScreenY);
             });
         }
         else if (PortalViewModel.IsAudioMedia(item.Name))
         {
+            var mediaMeta = ShellThumbnailNative.TryGetMediaMetadata(fullPath)?.FormatSummary();
+            var thumb = ShellThumbnailNative.TryGetThumbnailBgra(fullPath, 240, 240, thumbnailOnly: true);
             Dispatcher.UIThread.Post(() =>
             {
                 if (token.IsCancellationRequested || !_vm.IsNoOverlayOpen || _isDraggingOut) return;
-                ShowFloatingMediaCard("AUD", item.Name, $"Audio  •  {item.SizeLabel}", "Double-click or Open to play", isRemote: false, rowScreenY);
+                string meta = !string.IsNullOrWhiteSpace(mediaMeta)
+                    ? $"{mediaMeta}  •  {item.SizeLabel}"
+                    : $"Audio  •  {item.SizeLabel}";
+                if (thumb is { Width: > 0, Height: > 0 } t)
+                {
+                    try
+                    {
+                        var wb = BgraBitmapHelper.CreateWriteableBitmap(t.Width, t.Height, t.BgraPixels);
+                        PutCachedPreview(cacheKey, wb, meta);
+                        ShowFloatingBitmap(wb, item.Name, meta, isRemote: false, rowScreenY);
+                        return;
+                    }
+                    catch { }
+                }
+                ShowFloatingMediaCard("AUD", item.Name, meta, "Double-click or Open to play", isRemote: false, rowScreenY);
             });
         }
         return Task.CompletedTask;
@@ -547,60 +573,48 @@ public partial class PortalWindow : Window
 
     private async Task LoadRemoteHoverPreviewAsync(FileItemViewModel item, string cacheKey, int rowScreenY, CancellationToken token)
     {
-        if (PortalViewModel.IsImageMedia(item.Name) && item.SizeBytes <= MaxRemoteHoverImageBytes)
+        Dispatcher.UIThread.Post(() =>
         {
-            Dispatcher.UIThread.Post(() =>
+            if (!token.IsCancellationRequested && _vm.IsNoOverlayOpen && !_isDraggingOut)
             {
-                if (!token.IsCancellationRequested && _vm.IsNoOverlayOpen && !_isDraggingOut)
-                {
-                    var win = EnsureHoverPreviewWindow();
-                    win.ShowLoading(item.Name, item.SizeLabel, isRemote: true);
-                    win.PositionNearPortal(this, rowScreenY);
-                    if (!win.IsVisible) win.Show();
-                }
-            });
-
-            using var src = _vm.OpenRemoteStreamForPreview(item);
-            if (src is null) return;
-            using var ms = new MemoryStream();
-            byte[] buf = new byte[64 * 1024];
-            while (true)
-            {
-                token.ThrowIfCancellationRequested();
-                int n = await src.ReadAsync(buf, token);
-                if (n <= 0) break;
-                ms.Write(buf, 0, n);
+                var win = EnsureHoverPreviewWindow();
+                win.ShowLoading(item.Name, item.SizeLabel, isRemote: true);
+                win.PositionNearPortal(this, rowScreenY);
+                if (!win.IsVisible) win.Show();
             }
-            byte[] bytes = ms.ToArray();
-            if (token.IsCancellationRequested || bytes.Length == 0) return;
+        });
 
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (token.IsCancellationRequested || !_vm.IsNoOverlayOpen || _isDraggingOut) return;
-                try
-                {
-                    using var imgMs = new MemoryStream(bytes);
-                    var bmp = new Bitmap(imgMs);
-                    string meta = $"{bmp.PixelSize.Width} × {bmp.PixelSize.Height}  •  {item.SizeLabel}";
-                    PutCachedPreview(cacheKey, bmp, meta);
-                    ShowFloatingBitmap(bmp, item.Name, meta, isRemote: true, rowScreenY);
-                }
-                catch { }
-            });
-        }
-        else
+        try
         {
-            string subtitle = PortalViewModel.IsVideoMedia(item.Name)
-                ? "Drag out or click ↓ to save & play"
-                : PortalViewModel.IsAudioMedia(item.Name)
-                    ? "Drag out or click ↓ to listen"
-                    : "Large image — click ◉ or ↓ to view";
-            Dispatcher.UIThread.Post(() =>
+            var result = await _vm.GetRemoteHoverThumbnailAsync(item, token);
+            if (token.IsCancellationRequested) return;
+            if (result is { } res)
             {
-                if (token.IsCancellationRequested || !_vm.IsNoOverlayOpen || _isDraggingOut) return;
-                ShowFloatingMediaCard(item.Glyph, item.Name, $"{item.Glyph}  •  {item.SizeLabel}", subtitle, isRemote: true, rowScreenY);
-            });
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (token.IsCancellationRequested || !_vm.IsNoOverlayOpen || _isDraggingOut)
+                    {
+                        res.Bitmap.Dispose();
+                        return;
+                    }
+                    PutCachedPreview(cacheKey, res.Bitmap, res.Meta);
+                    ShowFloatingBitmap(res.Bitmap, item.Name, res.Meta, isRemote: true, rowScreenY);
+                });
+                return;
+            }
         }
+        catch { }
+
+        string subtitle = PortalViewModel.IsVideoMedia(item.Name)
+            ? "Drag out or click ↓ to save & play"
+            : PortalViewModel.IsAudioMedia(item.Name)
+                ? "Drag out or click ↓ to listen"
+                : "Click ↓ or drag out to view full file";
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (token.IsCancellationRequested || !_vm.IsNoOverlayOpen || _isDraggingOut) return;
+            ShowFloatingMediaCard(item.Glyph, item.Name, $"{item.Glyph}  •  {item.SizeLabel}", subtitle, isRemote: true, rowScreenY);
+        });
     }
 
     private HoverPreviewWindow EnsureHoverPreviewWindow()

@@ -1,0 +1,21 @@
+# WinGet Package Manifest Template for Teleport
+# Replace InstallerSha256 with the SHA256 from dist/SHA256SUMS.txt after release.
+PackageIdentifier: Cosmo697.Teleport
+PackageVersion: 0.4.0
+PackageLocale: en-US
+Publisher: Teleport Project
+PublisherUrl: https://github.com/Cosmo697/teleport
+PackageName: Teleport
+PackageUrl: https://github.com/Cosmo697/teleport
+License: MIT
+ShortDescription: Native Windows P2P system-tray file portal powered by iroh QUIC and Avalonia UI.
+ReleaseNotesUrl: https://github.com/Cosmo697/teleport/releases/tag/v0.4.0
+Installers:
+  - Architecture: x64
+    InstallerType: inno
+    Scope: user
+    InstallerUrl: https://github.com/Cosmo697/teleport/releases/download/v0.4.0/Teleport-0.4.0-win-x64-setup.exe
+    InstallerSha256: 83ABADCA0DA75A3F3D062DDD7CE23EE7407B7993AB401B7328CC8AC171BA31B5
+    UpgradeBehavior: install
+ManifestType: singleton
+ManifestVersion: 1.6.0

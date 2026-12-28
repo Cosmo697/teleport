@@ -158,7 +158,30 @@ public sealed record AppSettings(
     [property: JsonPropertyName("show_tray_badge")] bool ShowTrayBadge,
     [property: JsonPropertyName("portal_width")] double PortalWidth = 380.0,
     [property: JsonPropertyName("portal_height")] double PortalHeight = 500.0,
-    [property: JsonPropertyName("update_repo")] string UpdateRepo = "Cosmo697/teleport");
+    [property: JsonPropertyName("update_repo")] string UpdateRepo = "Cosmo697/teleport",
+    [property: JsonPropertyName("enable_compression")] bool EnableCompression = true,
+    [property: JsonPropertyName("directory_url")] string? DirectoryUrl = null,
+    [property: JsonPropertyName("my_handle")] string? MyHandle = null);
+
+public sealed record ThumbnailPayload(
+    [property: JsonPropertyName("mime")] string Mime,
+    [property: JsonPropertyName("data_b64")] string DataB64,
+    [property: JsonPropertyName("width")] uint Width,
+    [property: JsonPropertyName("height")] uint Height);
+
+public sealed record BeamedTextMessage(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("peer_id")] string PeerId,
+    [property: JsonPropertyName("peer_name")] string PeerName,
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("timestamp_unix_ms")] ulong TimestampUnixMs);
+
+public sealed record IncomingTransferPromptEvent(
+    [property: JsonPropertyName("transfer_id")] string TransferId,
+    [property: JsonPropertyName("peer_id")] string PeerId,
+    [property: JsonPropertyName("peer_name")] string PeerName,
+    [property: JsonPropertyName("rel_path")] string RelPath,
+    [property: JsonPropertyName("total_bytes")] ulong TotalBytes);
 
 public sealed record InviteTicketResponse(
     [property: JsonPropertyName("ticket")] string Ticket,

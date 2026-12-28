@@ -29,7 +29,6 @@ public enum PortalOverlayKind
 public sealed partial class PortalViewModel : ObservableObject, IDisposable
 {
     private const int MaxThumbnailCache = 128;
-    private const ulong MaxRemoteThumbImageBytes = 4 * 1024 * 1024;
 
     private readonly TeleportClient _client;
     private readonly GlobalHotkeyService? _hotkeys;
@@ -39,8 +38,10 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _localThumbCts;
     private CancellationTokenSource? _remoteThumbCts;
     private List<FileItemViewModel> _allRemoteItems = [];
+    private List<FileItemViewModel> _allLocalItems = [];
     private AppSettings? _settings;
     private CancellationTokenSource? _toastCts;
+    private WriteableBitmap? _myInviteQrBitmap;
 
     public ObservableCollection<PeerItemViewModel> Peers { get; } = [];
     public ObservableCollection<NearbyPeer> NearbyPeers { get; } = [];
@@ -57,6 +58,51 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _localPath = "";
     [ObservableProperty] private string _localRootPath = "";
     [ObservableProperty] private string _searchFilter = "";
+    [ObservableProperty] private string _localSearchFilter = "";
+    [ObservableProperty] private string _sortMode = "newest"; // newest | name | size
+    [ObservableProperty] private bool _isNewFolderBarVisible;
+    [ObservableProperty] private bool _newFolderIsRemote;
+    [ObservableProperty] private string _newFolderName = "";
+    public string SortModeLabel => SortMode switch
+    {
+        "name" => "A–Z",
+        "size" => "Size",
+        _ => "↓ New"
+    };
+    public string NewFolderPromptLabel => NewFolderIsRemote ? "New remote folder:" : "New local folder:";
+
+    // Direct Text / Link Beam
+    [ObservableProperty] private bool _isBeamBarVisible;
+    [ObservableProperty] private string _beamInputText = "";
+    [ObservableProperty] private string _lastBeamedText = "";
+    [ObservableProperty] private string _lastBeamedSender = "";
+    [ObservableProperty] private bool _isBeamedTextBannerVisible;
+    public bool IsBeamedTextUrl =>
+        Uri.TryCreate(LastBeamedText.Trim(), UriKind.Absolute, out var u) &&
+        (u.Scheme == "http" || u.Scheme == "https");
+
+    // Incoming Transfer Confirmation Prompt
+    [ObservableProperty] private IncomingTransferPromptEvent? _pendingIncomingTransfer;
+    public bool IsIncomingTransferPromptVisible => PendingIncomingTransfer is not null;
+    public string IncomingTransferSummary => PendingIncomingTransfer is { } p
+        ? $"{p.PeerName} wants to send \"{Path.GetFileName(p.RelPath)}\" ({FileItemViewModel.FormatBytes(p.TotalBytes)})"
+        : "";
+
+    // QR Code for Invite Ticket
+    public WriteableBitmap? MyInviteQrBitmap
+    {
+        get => _myInviteQrBitmap;
+        private set
+        {
+            if (ReferenceEquals(_myInviteQrBitmap, value)) return;
+            var old = _myInviteQrBitmap;
+            _myInviteQrBitmap = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasInviteQr));
+            old?.Dispose();
+        }
+    }
+    public bool HasInviteQr => _myInviteQrBitmap is not null;
     [ObservableProperty] private bool _isSplitView;
     [ObservableProperty] private bool _isLocalTabActive;
     [ObservableProperty] private bool _hasNewLocalBadge;
@@ -133,6 +179,7 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
     public event Action? HideToTrayRequested;
     public event Action<string>? CopyToClipboardRequested;
     public event Action? ShowWindowRequested;
+    public event Action<string, string, Action?>? NativeToastRequested;
 
     public bool IsNoOverlayOpen => ActiveOverlay == PortalOverlayKind.None;
     public bool IsPeerSwitcherOpen => ActiveOverlay == PortalOverlayKind.PeerSwitcher;
@@ -346,42 +393,94 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
             if (_settings?.PlaySounds ?? true) PortalSoundNative.Play(PortalSoundKind.PairRequest);
             HasUnreadBadge = true;
             TrayStateChanged?.Invoke();
+            if (_settings?.ShowToasts ?? true)
+            {
+                NativeToastRequested?.Invoke("Teleport Pair Request", $"{req.DisplayName} wants to connect (SAS {req.SasCode})", () => ShowWindowRequested?.Invoke());
+            }
+            ShowWindowRequested?.Invoke();
+        });
+
+        _client.TextBeamed += beam => Dispatcher.UIThread.Post(() =>
+        {
+            LastBeamedSender = beam.PeerName;
+            LastBeamedText = beam.Text;
+            IsBeamedTextBannerVisible = true;
+            OnPropertyChanged(nameof(IsBeamedTextUrl));
+            if (_settings?.PlaySounds ?? true) PortalSoundNative.Play(PortalSoundKind.Receive);
+            if (!IsWindowVisible && (_settings?.ShowToasts ?? true))
+            {
+                string snippet = beam.Text.Length > 100 ? beam.Text[..100] + "…" : beam.Text;
+                NativeToastRequested?.Invoke($"Beam from {beam.PeerName}", snippet, () => ShowWindowRequested?.Invoke());
+            }
+            ShowToast($"Beamed from {beam.PeerName}");
+        });
+
+        _client.IncomingTransferPrompt += prompt => Dispatcher.UIThread.Post(() =>
+        {
+            PendingIncomingTransfer = prompt;
+            OnPropertyChanged(nameof(IsIncomingTransferPromptVisible));
+            OnPropertyChanged(nameof(IncomingTransferSummary));
+            if (_settings?.PlaySounds ?? true) PortalSoundNative.Play(PortalSoundKind.PairRequest);
+            if (!IsWindowVisible && (_settings?.ShowToasts ?? true))
+            {
+                NativeToastRequested?.Invoke("Incoming Teleport", IncomingTransferSummary, () => ShowWindowRequested?.Invoke());
+            }
             ShowWindowRequested?.Invoke();
         });
 
         _client.TransferUpdated += prog => Dispatcher.UIThread.Post(() =>
         {
             var existing = ActiveTransfers.FirstOrDefault(t => t.TransferId == prog.TransferId);
-            if (prog.State is "completed" or "failed" or "cancelled")
+            if (prog.State == "completed")
             {
                 if (existing is not null) ActiveTransfers.Remove(existing);
-                if (prog.State == "completed")
+                if (_settings?.PlaySounds ?? true)
                 {
-                    if (_settings?.PlaySounds ?? true)
-                    {
-                        PortalSoundNative.Play(prog.Direction == "push" ? PortalSoundKind.Send : PortalSoundKind.Receive);
-                    }
-                    if (prog.Direction == "pull" && !IsWindowVisible && (_settings?.ShowTrayBadge ?? true))
-                    {
-                        HasUnreadBadge = true;
-                        TrayStateChanged?.Invoke();
-                    }
-                    if (prog.Direction == "pull" && !string.IsNullOrWhiteSpace(prog.LocalPath) && File.Exists(prog.LocalPath))
-                    {
-                        LastReceivedFileName = Path.GetFileName(prog.LocalPath);
-                        LastReceivedLocalPath = prog.LocalPath;
-                        LastReceivedSizeLabel = FileItemViewModel.FormatBytes(prog.TotalBytes);
-                        IsReceivedBannerVisible = true;
-                        if (!IsSplitView && !IsLocalTabActive)
-                        {
-                            HasNewLocalBadge = true;
-                        }
-                    }
-                    ShowToast($"{(prog.Direction == "push" ? "Sent" : "Received")} {Path.GetFileName(prog.RelPath)}");
-                    _ = RefreshRemoteDirAsync();
-                    _ = RefreshLocalDirAsync();
+                    PortalSoundNative.Play(prog.Direction == "push" ? PortalSoundKind.Send : PortalSoundKind.Receive);
                 }
-                else if (prog.State == "failed")
+                if (prog.Direction == "pull" && !IsWindowVisible && (_settings?.ShowTrayBadge ?? true))
+                {
+                    HasUnreadBadge = true;
+                    TrayStateChanged?.Invoke();
+                }
+                if (prog.Direction == "pull" && !string.IsNullOrWhiteSpace(prog.LocalPath) && File.Exists(prog.LocalPath))
+                {
+                    LastReceivedFileName = Path.GetFileName(prog.LocalPath);
+                    LastReceivedLocalPath = prog.LocalPath;
+                    LastReceivedSizeLabel = FileItemViewModel.FormatBytes(prog.TotalBytes);
+                    IsReceivedBannerVisible = true;
+                    if (!IsSplitView && !IsLocalTabActive)
+                    {
+                        HasNewLocalBadge = true;
+                    }
+                    if (!IsWindowVisible && (_settings?.ShowToasts ?? true))
+                    {
+                        string pathCopy = prog.LocalPath;
+                        NativeToastRequested?.Invoke(
+                            "File Received",
+                            $"{LastReceivedFileName} ({LastReceivedSizeLabel})",
+                            () =>
+                            {
+                                ShowWindowRequested?.Invoke();
+                                PreviewLocalPath(pathCopy);
+                            });
+                    }
+                }
+                ShowToast($"{(prog.Direction == "push" ? "Sent" : "Received")} {Path.GetFileName(prog.RelPath)}");
+                _ = RefreshRemoteDirAsync();
+                _ = RefreshLocalDirAsync();
+            }
+            else if (prog.State is "failed" or "cancelled")
+            {
+                if (existing is not null)
+                {
+                    existing.Update(prog);
+                }
+                else
+                {
+                    ActiveTransfers.Add(new TransferItemViewModel(prog));
+                }
+                if (prog.State == "failed")
                 {
                     if (_settings?.PlaySounds ?? true) PortalSoundNative.Play(PortalSoundKind.Error);
                     ShowToast($"Transfer failed: {prog.Error ?? "error"}");
@@ -455,6 +554,19 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
     }
 
     partial void OnSearchFilterChanged(string value) => ApplyRemoteFilter();
+    partial void OnLocalSearchFilterChanged(string value) => ApplyLocalFilter();
+    partial void OnSortModeChanged(string value)
+    {
+        OnPropertyChanged(nameof(SortModeLabel));
+        ApplyRemoteFilter();
+        ApplyLocalFilter();
+    }
+    partial void OnNewFolderIsRemoteChanged(bool value) => OnPropertyChanged(nameof(NewFolderPromptLabel));
+    partial void OnPendingIncomingTransferChanged(IncomingTransferPromptEvent? value)
+    {
+        OnPropertyChanged(nameof(IsIncomingTransferPromptVisible));
+        OnPropertyChanged(nameof(IncomingTransferSummary));
+    }
 
     partial void OnIsSplitViewChanged(bool value)
     {
@@ -891,20 +1003,230 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
         }
     }
 
+    private List<FileItemViewModel> SortItems(IEnumerable<FileItemViewModel> source)
+    {
+        return SortMode switch
+        {
+            "name" => source
+                .OrderByDescending(i => i.IsDir)
+                .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            "size" => source
+                .OrderByDescending(i => i.IsDir)
+                .ThenByDescending(i => i.SizeBytes)
+                .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            _ => source
+                .OrderByDescending(i => i.IsDir)
+                .ThenByDescending(i => i.ModifiedUnixMs)
+                .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList()
+        };
+    }
+
+    [RelayCommand]
+    public void CycleSortMode()
+    {
+        SortMode = SortMode switch
+        {
+            "newest" => "name",
+            "name" => "size",
+            _ => "newest"
+        };
+    }
+
+    [RelayCommand]
+    public void BeginNewLocalFolder()
+    {
+        NewFolderIsRemote = false;
+        NewFolderName = "";
+        IsNewFolderBarVisible = true;
+    }
+
+    [RelayCommand]
+    public void BeginNewRemoteFolder()
+    {
+        if (SelectedPeer is null)
+        {
+            ShowToast("Select or pair a peer first");
+            return;
+        }
+        NewFolderIsRemote = true;
+        NewFolderName = "";
+        IsNewFolderBarVisible = true;
+    }
+
+    [RelayCommand]
+    public void CancelNewFolder()
+    {
+        IsNewFolderBarVisible = false;
+        NewFolderName = "";
+    }
+
+    [RelayCommand]
+    public async Task ConfirmNewFolderAsync()
+    {
+        string name = NewFolderName.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            ShowToast("Enter a folder name");
+            return;
+        }
+        if (name.Contains('/') || name.Contains('\\') || name == ".." || name == ".")
+        {
+            ShowToast("Invalid folder name");
+            return;
+        }
+        try
+        {
+            if (NewFolderIsRemote)
+            {
+                if (SelectedPeer is null) return;
+                string rel = string.IsNullOrEmpty(RemotePath) ? name : $"{RemotePath}/{name}";
+                await _client.CreateRemoteDirAsync(SelectedPeer.EndpointId, rel);
+                ShowToast($"Created {name} on peer");
+                await RefreshRemoteDirAsync();
+            }
+            else
+            {
+                string root = string.IsNullOrWhiteSpace(LocalRootPath) ? (_settings?.ShareRoot ?? "") : LocalRootPath;
+                if (string.IsNullOrWhiteSpace(root)) return;
+                string rel = string.IsNullOrEmpty(LocalPath) ? name : Path.Combine(LocalPath.Replace('/', Path.DirectorySeparatorChar), name);
+                Directory.CreateDirectory(Path.Combine(root, rel));
+                ShowToast($"Created {name}");
+                await RefreshLocalDirAsync();
+            }
+            IsNewFolderBarVisible = false;
+            NewFolderName = "";
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Create folder failed: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public void ToggleBeamBar()
+    {
+        IsBeamBarVisible = !IsBeamBarVisible;
+    }
+
+    [RelayCommand]
+    public async Task SendBeamTextAsync()
+    {
+        if (SelectedPeer is null)
+        {
+            ShowToast("Select or pair a peer first");
+            return;
+        }
+        string text = BeamInputText.Trim();
+        if (string.IsNullOrEmpty(text)) return;
+        try
+        {
+            await _client.BeamTextAsync(SelectedPeer.EndpointId, text);
+            BeamInputText = "";
+            IsBeamBarVisible = false;
+            ShowToast($"Beamed to {SelectedPeer.DisplayName}");
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Beam failed: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public void CopyBeamedText()
+    {
+        if (!string.IsNullOrEmpty(LastBeamedText))
+        {
+            CopyToClipboardRequested?.Invoke(LastBeamedText);
+            ShowToast("Copied beamed text");
+        }
+    }
+
+    [RelayCommand]
+    public void OpenBeamedUrl()
+    {
+        if (!IsBeamedTextUrl) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(LastBeamedText.Trim()) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Open URL failed: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public async Task SaveBeamedTextAsync()
+    {
+        if (string.IsNullOrEmpty(LastBeamedText)) return;
+        try
+        {
+            string destDir = !string.IsNullOrWhiteSpace(_settings?.PullDestination)
+                ? _settings.PullDestination
+                : (!string.IsNullOrWhiteSpace(LocalRootPath) ? LocalRootPath : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+            Directory.CreateDirectory(destDir);
+            string fileName = $"Beam_{DateTime.Now:yyyyMMdd_HHmmss}.txt";
+            string outPath = Path.Combine(destDir, fileName);
+            await File.WriteAllTextAsync(outPath, LastBeamedText);
+            ShowToast($"Saved {fileName}");
+            await RefreshLocalDirAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Save failed: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public void DismissBeamedText() => IsBeamedTextBannerVisible = false;
+
+    [RelayCommand]
+    public async Task AcceptIncomingTransferAsync()
+    {
+        if (PendingIncomingTransfer is not { } p) return;
+        PendingIncomingTransfer = null;
+        try { await _client.RespondIncomingTransferAsync(p.TransferId, true); } catch { }
+    }
+
+    [RelayCommand]
+    public async Task DeclineIncomingTransferAsync()
+    {
+        if (PendingIncomingTransfer is not { } p) return;
+        PendingIncomingTransfer = null;
+        try { await _client.RespondIncomingTransferAsync(p.TransferId, false); } catch { }
+    }
+
     private void ApplyRemoteFilter()
     {
         string q = SearchFilter.Trim();
         var filtered = string.IsNullOrEmpty(q)
             ? _allRemoteItems
-            : _allRemoteItems.Where(i => i.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+            : _allRemoteItems.Where(i => i.Name.Contains(q, StringComparison.OrdinalIgnoreCase));
+        var sorted = SortItems(filtered);
 
         RemoteEntries.Clear();
-        foreach (var item in filtered) RemoteEntries.Add(item);
+        foreach (var item in sorted) RemoteEntries.Add(item);
 
         if (SelectedPeer is not null)
         {
-            StartRemoteThumbnailLoad(SelectedPeer.EndpointId, filtered);
+            StartRemoteThumbnailLoad(SelectedPeer.EndpointId, sorted);
         }
+    }
+
+    private void ApplyLocalFilter()
+    {
+        string q = LocalSearchFilter.Trim();
+        var filtered = string.IsNullOrEmpty(q)
+            ? _allLocalItems
+            : _allLocalItems.Where(i => i.Name.Contains(q, StringComparison.OrdinalIgnoreCase));
+        var sorted = SortItems(filtered);
+
+        LocalEntries.Clear();
+        foreach (var item in sorted) LocalEntries.Add(item);
+        StartLocalThumbnailLoad(sorted);
     }
 
     [RelayCommand]
@@ -917,10 +1239,8 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
             {
                 LocalRootPath = listing.RootPath;
             }
-            var items = listing.Entries.Select(e => new FileItemViewModel(e)).ToList();
-            LocalEntries.Clear();
-            foreach (var item in items) LocalEntries.Add(item);
-            StartLocalThumbnailLoad(items);
+            _allLocalItems = listing.Entries.Select(e => new FileItemViewModel(e)).ToList();
+            ApplyLocalFilter();
         }
         catch { }
     }
@@ -1000,6 +1320,27 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
         }
     }
 
+    private static bool IsRemoteThumbnailCandidate(string fileName)
+    {
+        string ext = Path.GetExtension(fileName).TrimStart('.').ToLowerInvariant();
+        return ext is "png" or "jpg" or "jpeg" or "webp" or "gif" or "bmp" or "tif" or "tiff"
+            or "mp4" or "mov" or "mkv" or "webm" or "avi"
+            or "pdf" or "docx" or "pptx" or "xlsx" or "mp3" or "m4a" or "flac";
+    }
+
+    public async Task<(Bitmap Bitmap, string Meta)?> GetRemoteHoverThumbnailAsync(FileItemViewModel item, CancellationToken token)
+    {
+        if (SelectedPeer is null || item.IsDir) return null;
+        string peerId = SelectedPeer.EndpointId;
+        var thumb = await _client.GetRemoteThumbnailAsync(peerId, item.RelPath, 420);
+        if (token.IsCancellationRequested || string.IsNullOrEmpty(thumb.DataB64)) return null;
+        byte[] jpeg = Convert.FromBase64String(thumb.DataB64);
+        using var ms = new MemoryStream(jpeg);
+        var bmp = new Bitmap(ms);
+        string meta = $"{bmp.PixelSize.Width} × {bmp.PixelSize.Height}  •  {item.SizeLabel}";
+        return (bmp, meta);
+    }
+
     private void StartRemoteThumbnailLoad(string peerId, List<FileItemViewModel> items)
     {
         _remoteThumbCts?.Cancel();
@@ -1008,7 +1349,7 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
 
         foreach (var item in items)
         {
-            if (item.IsDir || !IsImageMedia(item.Name) || item.SizeBytes > MaxRemoteThumbImageBytes) continue;
+            if (item.IsDir || !IsRemoteThumbnailCandidate(item.Name)) continue;
             string key = $"remote:{peerId}:{item.RelPath}:{item.ModifiedUnixMs}";
 
             if (TryGetCachedThumb(key, out var cached))
@@ -1026,20 +1367,12 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
                     acquired = true;
                     if (token.IsCancellationRequested) return;
 
-                    using var src = _client.OpenPullStream(peerId, item.RelPath);
-                    using var ms = new MemoryStream();
-                    byte[] buf = new byte[64 * 1024];
-                    while (true)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        int n = await src.ReadAsync(buf, token);
-                        if (n <= 0) break;
-                        ms.Write(buf, 0, n);
-                    }
-                    if (ms.Length == 0 || token.IsCancellationRequested) return;
+                    var thumb = await _client.GetRemoteThumbnailAsync(peerId, item.RelPath, 160);
+                    if (string.IsNullOrEmpty(thumb.DataB64) || token.IsCancellationRequested) return;
 
-                    ms.Position = 0;
-                    var bmp = Bitmap.DecodeToWidth(ms, 180);
+                    byte[] jpeg = Convert.FromBase64String(thumb.DataB64);
+                    using var ms = new MemoryStream(jpeg);
+                    var bmp = new Bitmap(ms);
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (!token.IsCancellationRequested)
@@ -1144,20 +1477,99 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
         return Task.CompletedTask;
     }
 
+    private async Task<(List<string> Dirs, List<DirEntry> Files)> CollectRemoteTreeRecursiveAsync(
+        string peerId,
+        string rootRelPath,
+        int maxEntries = 500,
+        int maxDepth = 12)
+    {
+        var dirs = new List<string>();
+        var files = new List<DirEntry>();
+        var queue = new Queue<(string Path, int Depth)>();
+        queue.Enqueue((rootRelPath.Trim('/'), 0));
+
+        while (queue.Count > 0 && (dirs.Count + files.Count) < maxEntries)
+        {
+            var (cur, depth) = queue.Dequeue();
+            if (!string.IsNullOrEmpty(cur)) dirs.Add(cur);
+            if (depth >= maxDepth) continue;
+
+            var listing = await _client.ListRemoteDirAsync(peerId, cur);
+            foreach (var entry in listing.Entries)
+            {
+                if ((dirs.Count + files.Count) >= maxEntries) break;
+                if (entry.IsDir)
+                {
+                    queue.Enqueue((entry.RelPath, depth + 1));
+                }
+                else
+                {
+                    files.Add(entry);
+                }
+            }
+        }
+        return (dirs, files);
+    }
+
+    private string ResolvePullDestinationRoot() =>
+        !string.IsNullOrWhiteSpace(_settings?.PullDestination)
+            ? _settings.PullDestination
+            : (!string.IsNullOrWhiteSpace(LocalRootPath) ? LocalRootPath : (_settings?.ShareRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)));
+
     [RelayCommand]
     public async Task QuickPullAsync(FileItemViewModel item)
     {
-        if (SelectedPeer is null || item.IsDir) return;
-        string destDir = !string.IsNullOrWhiteSpace(_settings?.PullDestination)
-            ? _settings.PullDestination
-            : (!string.IsNullOrWhiteSpace(LocalRootPath) ? LocalRootPath : (_settings?.ShareRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)));
-        Directory.CreateDirectory(destDir);
-        string destPath = Path.Combine(destDir, item.Name);
+        if (SelectedPeer is null) return;
+        string peerId = SelectedPeer.EndpointId;
+        string destRoot = ResolvePullDestinationRoot();
+        Directory.CreateDirectory(destRoot);
 
+        if (item.IsDir)
+        {
+            try
+            {
+                ShowToast($"Scanning {item.Name}…");
+                var (dirs, files) = await CollectRemoteTreeRecursiveAsync(peerId, item.RelPath);
+                string parentPrefix = item.RelPath.Contains('/') ? item.RelPath[..(item.RelPath.LastIndexOf('/') + 1)] : "";
+                foreach (var d in dirs)
+                {
+                    string relDir = string.IsNullOrEmpty(parentPrefix) ? d : d[parentPrefix.Length..];
+                    Directory.CreateDirectory(Path.Combine(destRoot, relDir.Replace('/', Path.DirectorySeparatorChar)));
+                }
+                ShowToast($"Pulling {files.Count} file(s) from {item.Name}…");
+                using var gate = new SemaphoreSlim(3, 3);
+                var tasks = files.Select(async f =>
+                {
+                    await gate.WaitAsync();
+                    try
+                    {
+                        string rel = string.IsNullOrEmpty(parentPrefix) ? f.RelPath : f.RelPath[parentPrefix.Length..];
+                        string destPath = Path.Combine(destRoot, rel.Replace('/', Path.DirectorySeparatorChar));
+                        await _client.PullFileAsync(peerId, f.RelPath, destPath);
+                    }
+                    catch (Exception ex)
+                    {
+                        ShowToast($"Pull failed ({f.Name}): {ex.Message}");
+                    }
+                    finally
+                    {
+                        gate.Release();
+                    }
+                });
+                await Task.WhenAll(tasks);
+            }
+            catch (Exception ex)
+            {
+                ShowToast($"Folder pull failed: {ex.Message}");
+            }
+            return;
+        }
+
+        string destPathSingle = Path.Combine(destRoot, item.Name);
         try
         {
             ShowToast($"Pulling {item.Name}…");
-            await _client.PullFileAsync(SelectedPeer.EndpointId, item.RelPath, destPath);
+            await _client.PullFileAsync(peerId, item.RelPath, destPathSingle);
         }
         catch (Exception ex)
         {
@@ -1240,13 +1652,23 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task PullSelectedRemoteAsync()
     {
-        var selected = RemoteEntries.Where(x => x.IsSelected && x.IsFile).ToList();
+        var selected = RemoteEntries.Where(x => x.IsSelected).ToList();
         if (selected.Count == 0 || SelectedPeer is null) return;
-        ShowToast($"Pulling {selected.Count} file(s)…");
-        foreach (var item in selected)
+        ShowToast($"Pulling {selected.Count} item(s)…");
+        using var gate = new SemaphoreSlim(3, 3);
+        var tasks = selected.Select(async item =>
         {
-            await QuickPullAsync(item);
-        }
+            await gate.WaitAsync();
+            try
+            {
+                await QuickPullAsync(item);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        });
+        await Task.WhenAll(tasks);
         ClearSelection();
     }
 
@@ -1354,11 +1776,22 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
 
         if (!string.IsNullOrWhiteSpace(payload.Text))
         {
+            string text = payload.Text;
+            if (text.Length <= 8192)
+            {
+                try
+                {
+                    await _client.BeamTextAsync(SelectedPeer.EndpointId, text);
+                    ShowToast($"Beamed text to {SelectedPeer.DisplayName}");
+                    return;
+                }
+                catch { }
+            }
             string fileName = $"Clipboard_{DateTime.Now:yyyyMMdd_HHmmss}.txt";
             string tempPath = Path.Combine(tempDir, fileName);
             try
             {
-                await File.WriteAllTextAsync(tempPath, payload.Text);
+                await File.WriteAllTextAsync(tempPath, text);
                 ShowToast($"Teleporting {fileName}…");
                 await HandleExternalDropAsync([tempPath], RemotePath);
             }
@@ -1373,6 +1806,19 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
         }
     }
 
+    public async Task HandleSendFromExplorerAsync(string path)
+    {
+        ShowWindowRequested?.Invoke();
+        if (SelectedPeer is null)
+        {
+            ActiveOverlay = PortalOverlayKind.PeerSwitcher;
+            ShowToast("Pair or select a peer to send files");
+            return;
+        }
+        ShowToast($"Teleporting {Path.GetFileName(path)} → {SelectedPeer.DisplayName}");
+        await HandleExternalDropAsync([path], RemotePath);
+    }
+
     public async Task HandleExternalDropAsync(IEnumerable<string> paths, string? targetSubfolder = null)
     {
         if (SelectedPeer is null)
@@ -1382,6 +1828,7 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
         }
         string baseRel = (targetSubfolder ?? RemotePath).Trim('/');
         string peerId = SelectedPeer.EndpointId;
+        var pushQueue = new List<(string LocalPath, string RemoteRel)>();
 
         foreach (string rawPath in paths)
         {
@@ -1389,77 +1836,110 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
             {
                 string fileName = Path.GetFileName(rawPath);
                 string remoteRel = string.IsNullOrEmpty(baseRel) ? fileName : $"{baseRel}/{fileName}";
-                try
-                {
-                    await _client.PushFileAsync(peerId, rawPath, remoteRel);
-                }
-                catch (Exception ex)
-                {
-                    ShowToast($"Push failed: {ex.Message}");
-                }
+                pushQueue.Add((rawPath, remoteRel));
             }
             else if (Directory.Exists(rawPath))
             {
                 string dirName = Path.GetFileName(rawPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
                 string remoteDirBase = string.IsNullOrEmpty(baseRel) ? dirName : $"{baseRel}/{dirName}";
-                try
-                {
-                    await _client.CreateRemoteDirAsync(peerId, remoteDirBase);
-                }
-                catch { }
+                try { await _client.CreateRemoteDirAsync(peerId, remoteDirBase); } catch { }
 
                 foreach (string file in Directory.EnumerateFiles(rawPath, "*", SearchOption.AllDirectories))
                 {
                     string rel = Path.GetRelativePath(rawPath, file).Replace('\\', '/');
-                    string remoteRel = $"{remoteDirBase}/{rel}";
-                    try
-                    {
-                        await _client.PushFileAsync(peerId, file, remoteRel);
-                    }
-                    catch (Exception ex)
-                    {
-                        ShowToast($"Push failed: {ex.Message}");
-                    }
+                    pushQueue.Add((file, $"{remoteDirBase}/{rel}"));
                 }
             }
         }
+
+        using var gate = new SemaphoreSlim(3, 3);
+        var tasks = pushQueue.Select(async pair =>
+        {
+            await gate.WaitAsync();
+            try
+            {
+                await _client.PushFileAsync(peerId, pair.LocalPath, pair.RemoteRel);
+            }
+            catch (Exception ex)
+            {
+                ShowToast($"Push failed: {ex.Message}");
+            }
+            finally
+            {
+                gate.Release();
+            }
+        });
+        await Task.WhenAll(tasks);
     }
 
     /// <summary>
     /// Initiates a native Win32 OLE Virtual File Drag-Out using `IStream` so dragging
-    /// any remote file onto Desktop, Explorer, or another app streams lazily on drop.
+    /// remote files OR entire folders onto Desktop/Explorer streams lazily on drop.
     /// </summary>
-    public void StartDragOut(FileItemViewModel item)
+    public async Task StartDragOutAsync(FileItemViewModel item)
     {
-        if (SelectedPeer is null || item.IsDir) return;
+        if (SelectedPeer is null) return;
         string peerId = SelectedPeer.EndpointId;
 
         var itemsToDrag = item.IsSelected
-            ? RemoteEntries.Where(x => x.IsSelected && x.IsFile).ToList()
+            ? RemoteEntries.Where(x => x.IsSelected).ToList()
             : [item];
         if (itemsToDrag.Count == 0) itemsToDrag.Add(item);
 
-        var descriptors = itemsToDrag.Select(f =>
-        {
-            string relPath = f.RelPath;
-            var dt = f.ModifiedUnixMs > 0
-                ? DateTimeOffset.FromUnixTimeMilliseconds((long)f.ModifiedUnixMs)
-                : DateTimeOffset.UtcNow;
-            return new VirtualFileDescriptor(
-                f.Name,
-                (long)f.SizeBytes,
-                dt,
-                () => _client.OpenPullStream(peerId, relPath));
-        }).ToList();
-
+        var descriptors = new List<VirtualFileDescriptor>();
         try
         {
+            foreach (var entry in itemsToDrag)
+            {
+                if (entry.IsDir)
+                {
+                    var (dirs, files) = await CollectRemoteTreeRecursiveAsync(peerId, entry.RelPath);
+                    string parentPrefix = entry.RelPath.Contains('/') ? entry.RelPath[..(entry.RelPath.LastIndexOf('/') + 1)] : "";
+                    foreach (var d in dirs)
+                    {
+                        string relDir = string.IsNullOrEmpty(parentPrefix) ? d : d[parentPrefix.Length..];
+                        descriptors.Add(new VirtualFileDescriptor(
+                            relDir.Replace('/', '\\'),
+                            0,
+                            DateTimeOffset.UtcNow,
+                            () => Stream.Null,
+                            IsDirectory: true));
+                    }
+                    foreach (var f in files)
+                    {
+                        string relFile = (string.IsNullOrEmpty(parentPrefix) ? f.RelPath : f.RelPath[parentPrefix.Length..]).Replace('/', '\\');
+                        string remoteRel = f.RelPath;
+                        var dt = f.ModifiedUnixMs > 0
+                            ? DateTimeOffset.FromUnixTimeMilliseconds((long)f.ModifiedUnixMs)
+                            : DateTimeOffset.UtcNow;
+                        descriptors.Add(new VirtualFileDescriptor(
+                            relFile,
+                            (long)f.SizeBytes,
+                            dt,
+                            () => _client.OpenPullStream(peerId, remoteRel)));
+                    }
+                }
+                else
+                {
+                    string relPath = entry.RelPath;
+                    var dt = entry.ModifiedUnixMs > 0
+                        ? DateTimeOffset.FromUnixTimeMilliseconds((long)entry.ModifiedUnixMs)
+                        : DateTimeOffset.UtcNow;
+                    descriptors.Add(new VirtualFileDescriptor(
+                        entry.Name,
+                        (long)entry.SizeBytes,
+                        dt,
+                        () => _client.OpenPullStream(peerId, relPath)));
+                }
+            }
+
+            if (descriptors.Count == 0) return;
             uint effect = OleVirtualFileDragOut.DoDragDrop(descriptors);
             if (effect != OleVirtualFileDragOut.DROPEFFECT_NONE)
             {
                 ShowToast(descriptors.Count == 1
                     ? $"Teleported {descriptors[0].FileName}"
-                    : $"Teleported {descriptors.Count} files");
+                    : $"Teleported {descriptors.Count} items");
             }
         }
         catch (Exception ex)
@@ -1475,6 +1955,11 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
         {
             var inv = await _client.CreateInviteTicketAsync();
             MyInviteTicket = inv.Ticket;
+            try
+            {
+                MyInviteQrBitmap = QrCodeHelper.GenerateGoldQrBitmap(inv.Ticket, 148);
+            }
+            catch { }
         }
         catch { }
     }
@@ -1495,8 +1980,27 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
         string raw = PasteTicketText.Trim();
         if (string.IsNullOrEmpty(raw))
         {
-            ShowToast("Paste a teleport:// invite code first");
+            ShowToast("Paste a teleport:// invite code or @handle first");
             return;
+        }
+        if (!raw.StartsWith("teleport://pair/", StringComparison.OrdinalIgnoreCase))
+        {
+            string dirUrl = _settings?.DirectoryUrl ?? "";
+            if (string.IsNullOrWhiteSpace(dirUrl))
+            {
+                ShowToast("Set a Directory Server URL in Settings → Network to pair by @handle");
+                return;
+            }
+            try
+            {
+                ShowToast($"Looking up {raw}…");
+                raw = await DirectoryService.LookupHandleAsync(dirUrl, raw);
+            }
+            catch (Exception ex)
+            {
+                ShowToast($"Handle lookup failed: {ex.Message}");
+                return;
+            }
         }
         FolderMapping mapping = BuildMapping(PairFolderKind, "Peer", PairCustomPath);
         try
@@ -1587,12 +2091,38 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task CancelTransferAsync(TransferItemViewModel tx)
     {
+        if (!tx.IsFailedOrCancelled)
+        {
+            try { await _client.CancelTransferAsync(tx.TransferId); } catch { }
+        }
+        ActiveTransfers.Remove(tx);
+    }
+
+    [RelayCommand]
+    public async Task RetryTransferAsync(TransferItemViewModel tx)
+    {
+        if (!tx.CanRetry || string.IsNullOrWhiteSpace(tx.LocalPath)) return;
+        ActiveTransfers.Remove(tx);
         try
         {
-            await _client.CancelTransferAsync(tx.TransferId);
-            ActiveTransfers.Remove(tx);
+            if (tx.Direction == "push")
+            {
+                await _client.PushFileAsync(tx.PeerId, tx.LocalPath, tx.RelPath);
+            }
+            else
+            {
+                await _client.PullFileAsync(tx.PeerId, tx.RelPath, tx.LocalPath);
+            }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            ShowToast($"Retry failed: {ex.Message}");
+        }
+    }
+
+    public async Task ReconnectPeersAsync()
+    {
+        try { await _client.ReconnectPeersAsync(); } catch { }
     }
 
     private static FolderMapping BuildMapping(string kind, string peerName, string customPath) => kind switch
@@ -1630,6 +2160,7 @@ public sealed partial class PortalViewModel : ObservableObject, IDisposable
         _toastCts?.Cancel();
         _localThumbCts?.Cancel();
         _remoteThumbCts?.Cancel();
+        MyInviteQrBitmap = null;
         lock (_thumbCache)
         {
             foreach (var bmp in _thumbCache.Values) bmp.Dispose();

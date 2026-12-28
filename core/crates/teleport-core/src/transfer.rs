@@ -1,9 +1,13 @@
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
+use flate2::read::DeflateDecoder;
+use flate2::write::DeflateEncoder;
+use flate2::Compression;
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use teleport_protocol::{
     read_frame, write_frame, AppSettings, PullReply, PullRequest, PushOffer, PushReply,
@@ -16,6 +20,98 @@ use tokio::sync::Mutex;
 use crate::sandbox::{
     check_incoming_guardrails, resolve_conflict_path, resolve_jailed_path, PartFilePaths, PartMeta,
 };
+
+/// Returns true when the file extension typically benefits from fast on-the-fly deflate compression.
+pub fn is_compressible_path(path: &str) -> bool {
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    matches!(
+        ext.as_str(),
+        "txt"
+            | "md"
+            | "json"
+            | "xml"
+            | "yaml"
+            | "yml"
+            | "toml"
+            | "csv"
+            | "tsv"
+            | "log"
+            | "html"
+            | "htm"
+            | "css"
+            | "js"
+            | "ts"
+            | "jsx"
+            | "tsx"
+            | "rs"
+            | "cs"
+            | "py"
+            | "go"
+            | "java"
+            | "cpp"
+            | "c"
+            | "h"
+            | "hpp"
+            | "ps1"
+            | "sh"
+            | "bat"
+            | "sql"
+            | "svg"
+            | "bmp"
+            | "wav"
+            | "tif"
+            | "tiff"
+            | "axaml"
+            | "xaml"
+            | "ini"
+            | "cfg"
+            | "conf"
+    )
+}
+
+fn deflate_chunk(raw: &[u8]) -> Result<Vec<u8>> {
+    let mut enc = DeflateEncoder::new(Vec::with_capacity(raw.len() / 2 + 16), Compression::fast());
+    enc.write_all(raw)?;
+    Ok(enc.finish()?)
+}
+
+fn inflate_chunk(compressed: &[u8]) -> Result<Vec<u8>> {
+    let mut dec = DeflateDecoder::new(compressed);
+    let mut out = Vec::with_capacity(compressed.len().saturating_mul(2).min(CHUNK_SIZE * 2));
+    dec.read_to_end(&mut out)?;
+    Ok(out)
+}
+
+async fn write_compressed_chunk(send: &mut SendStream, raw: &[u8]) -> Result<()> {
+    let compressed = deflate_chunk(raw)?;
+    let len = u32::try_from(compressed.len()).context("compressed chunk too large")?;
+    send.write_all(&len.to_be_bytes()).await?;
+    send.write_all(&compressed).await?;
+    Ok(())
+}
+
+async fn read_compressed_chunk(recv: &mut RecvStream) -> Result<Option<Vec<u8>>> {
+    let mut len_buf = [0u8; 4];
+    match recv.read_exact(&mut len_buf).await {
+        Ok(()) => {}
+        Err(iroh::endpoint::ReadExactError::FinishedEarly(0)) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    }
+    let len = u32::from_be_bytes(len_buf) as usize;
+    if len == 0 {
+        return Ok(None);
+    }
+    if len > CHUNK_SIZE * 4 {
+        bail!("compressed chunk exceeds safety limit: {len}");
+    }
+    let mut comp = vec![0u8; len];
+    recv.read_exact(&mut comp).await?;
+    Ok(Some(inflate_chunk(&comp)?))
+}
 
 /// Simple async token-bucket rate limiter supporting live reconfiguration (`0` = unlimited).
 #[derive(Clone)]
@@ -85,6 +181,7 @@ pub async fn send_file(
     transfer_id: String,
     local_path: &Path,
     remote_rel_path: String,
+    enable_compression: bool,
     limiter: &BandwidthLimiter,
     cancel: Arc<AtomicBool>,
     progress_cb: &(dyn Fn(TransferProgress) + Send + Sync),
@@ -106,12 +203,18 @@ pub async fn send_file(
     let blake3_hash = hash_file_blake3(local_path.to_path_buf()).await?;
 
     let (mut send, mut recv) = conn.open_bi().await.context("open push bi stream")?;
+    let offer_comp = if enable_compression && total_bytes > 0 && is_compressible_path(&remote_rel_path) {
+        Some("deflate".to_string())
+    } else {
+        None
+    };
     let offer = PushOffer {
         transfer_id: transfer_id.clone(),
         rel_path: remote_rel_path.clone(),
         total_bytes,
         blake3_hash: Some(blake3_hash.clone()),
         modified_unix_ms,
+        compression: offer_comp,
     };
     write_frame(&mut send, &StreamHeader::PushFile(offer)).await?;
 
@@ -125,7 +228,12 @@ pub async fn send_file(
         );
     }
 
-    let resume_offset = reply.resume_offset.min(total_bytes);
+    let use_deflate = reply.compression.as_deref() == Some("deflate");
+    let resume_offset = if use_deflate {
+        0
+    } else {
+        reply.resume_offset.min(total_bytes)
+    };
     let mut file = tokio::fs::File::open(local_path).await?;
     if resume_offset > 0 {
         file.seek(std::io::SeekFrom::Start(resume_offset)).await?;
@@ -146,7 +254,11 @@ pub async fn send_file(
             break;
         }
         limiter.wait_for_bytes(n).await;
-        send.write_all(&buf[..n]).await?;
+        if use_deflate {
+            write_compressed_chunk(&mut send, &buf[..n]).await?;
+        } else {
+            send.write_all(&buf[..n]).await?;
+        }
         sent += n as u64;
 
         if last_emit.elapsed() >= Duration::from_millis(80) || sent == total_bytes {
@@ -166,6 +278,10 @@ pub async fn send_file(
             });
             last_emit = Instant::now();
         }
+    }
+
+    if use_deflate {
+        send.write_all(&0u32.to_be_bytes()).await?;
     }
 
     write_frame(
@@ -225,6 +341,7 @@ pub async fn receive_file(
                 resume_offset: 0,
                 resolved_rel_path: offer.rel_path,
                 reason: Some("permission denied: read-only peer".into()),
+                compression: None,
             },
         )
         .await;
@@ -241,6 +358,7 @@ pub async fn receive_file(
                 resume_offset: 0,
                 resolved_rel_path: offer.rel_path,
                 reason: Some(e.to_string()),
+                compression: None,
             },
         )
         .await;
@@ -258,6 +376,7 @@ pub async fn receive_file(
                 resume_offset: 0,
                 resolved_rel_path: offer.rel_path,
                 reason: Some(e.to_string()),
+                compression: None,
             },
         )
         .await;
@@ -276,6 +395,7 @@ pub async fn receive_file(
                         resume_offset: 0,
                         resolved_rel_path: offer.rel_path,
                         reason: Some(e.to_string()),
+                        compression: None,
                     },
                 )
                 .await;
@@ -286,6 +406,9 @@ pub async fn receive_file(
 
     let part_paths = PartFilePaths::for_transfer(peer_root, &offer.transfer_id)?;
     let resume_offset = part_paths.existing_resume_offset(&offer.rel_path, offer.total_bytes);
+    let use_deflate = offer.compression.as_deref() == Some("deflate")
+        && resume_offset == 0
+        && settings.enable_compression;
 
     part_paths.write_meta(&PartMeta {
         transfer_id: offer.transfer_id.clone(),
@@ -301,6 +424,11 @@ pub async fn receive_file(
             resume_offset,
             resolved_rel_path: resolved_rel_path.clone(),
             reason: None,
+            compression: if use_deflate {
+                Some("deflate".into())
+            } else {
+                None
+            },
         },
     )
     .await?;
@@ -323,39 +451,75 @@ pub async fn receive_file(
     let started = Instant::now();
     let mut last_emit = Instant::now() - Duration::from_secs(1);
 
-    while remaining > 0 {
-        let to_read = (remaining as usize).min(buf.len());
-        let n = recv.read(&mut buf[..to_read]).await?;
-        let Some(n) = n else {
+    if use_deflate {
+        while let Some(raw_chunk) = read_compressed_chunk(&mut recv).await? {
+            if raw_chunk.is_empty() {
+                continue;
+            }
+            limiter.wait_for_bytes(raw_chunk.len()).await;
+            file.write_all(&raw_chunk).await?;
+            received += raw_chunk.len() as u64;
+            remaining = offer.total_bytes.saturating_sub(received);
+
+            if last_emit.elapsed() >= Duration::from_millis(80) || remaining == 0 {
+                let elapsed = started.elapsed().as_secs_f64().max(0.001);
+                let speed_bps = (received as f64 / elapsed) as u64;
+                progress_cb(TransferProgress {
+                    transfer_id: offer.transfer_id.clone(),
+                    peer_id: peer_id.to_string(),
+                    direction: TransferDirection::Pull,
+                    rel_path: resolved_rel_path.clone(),
+                    bytes_done: received,
+                    total_bytes: offer.total_bytes,
+                    speed_bps,
+                    state: TransferState::Active,
+                    error: None,
+                    local_path: None,
+                });
+                last_emit = Instant::now();
+            }
+        }
+        if received != offer.total_bytes {
             bail!(
-                "stream ended early at {received}/{} bytes (partial state kept for resume)",
+                "compressed stream ended at {received}/{} bytes",
                 offer.total_bytes
             );
-        };
-        if n == 0 {
-            bail!("unexpected zero-byte read before completion");
         }
-        limiter.wait_for_bytes(n).await;
-        file.write_all(&buf[..n]).await?;
-        received += n as u64;
-        remaining -= n as u64;
+    } else {
+        while remaining > 0 {
+            let to_read = (remaining as usize).min(buf.len());
+            let n = recv.read(&mut buf[..to_read]).await?;
+            let Some(n) = n else {
+                bail!(
+                    "stream ended early at {received}/{} bytes (partial state kept for resume)",
+                    offer.total_bytes
+                );
+            };
+            if n == 0 {
+                bail!("unexpected zero-byte read before completion");
+            }
+            limiter.wait_for_bytes(n).await;
+            file.write_all(&buf[..n]).await?;
+            received += n as u64;
+            remaining -= n as u64;
 
-        if last_emit.elapsed() >= Duration::from_millis(80) || remaining == 0 {
-            let elapsed = started.elapsed().as_secs_f64().max(0.001);
-            let speed_bps = ((received.saturating_sub(resume_offset)) as f64 / elapsed) as u64;
-            progress_cb(TransferProgress {
-                transfer_id: offer.transfer_id.clone(),
-                peer_id: peer_id.to_string(),
-                direction: TransferDirection::Pull,
-                rel_path: resolved_rel_path.clone(),
-                bytes_done: received,
-                total_bytes: offer.total_bytes,
-                speed_bps,
-                state: TransferState::Active,
-                error: None,
-                local_path: None,
-            });
-            last_emit = Instant::now();
+            if last_emit.elapsed() >= Duration::from_millis(80) || remaining == 0 {
+                let elapsed = started.elapsed().as_secs_f64().max(0.001);
+                let speed_bps = ((received.saturating_sub(resume_offset)) as f64 / elapsed) as u64;
+                progress_cb(TransferProgress {
+                    transfer_id: offer.transfer_id.clone(),
+                    peer_id: peer_id.to_string(),
+                    direction: TransferDirection::Pull,
+                    rel_path: resolved_rel_path.clone(),
+                    bytes_done: received,
+                    total_bytes: offer.total_bytes,
+                    speed_bps,
+                    state: TransferState::Active,
+                    error: None,
+                    local_path: None,
+                });
+                last_emit = Instant::now();
+            }
         }
     }
     file.flush().await?;
@@ -429,6 +593,7 @@ pub async fn serve_pull(
                 blake3_hash: None,
                 modified_unix_ms: 0,
                 reason: Some("permission denied: drop-only peer".into()),
+                compression: None,
             },
         )
         .await;
@@ -447,6 +612,7 @@ pub async fn serve_pull(
                     blake3_hash: None,
                     modified_unix_ms: 0,
                     reason: Some(e.to_string()),
+                    compression: None,
                 },
             )
             .await;
@@ -466,6 +632,7 @@ pub async fn serve_pull(
                     blake3_hash: None,
                     modified_unix_ms: 0,
                     reason: Some(format!("file not found: {}", req.rel_path)),
+                    compression: None,
                 },
             )
             .await;
@@ -482,6 +649,11 @@ pub async fn serve_pull(
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
 
+    let use_deflate = req.accept_compression
+        && req.offset == 0
+        && total_bytes > 0
+        && is_compressible_path(&req.rel_path);
+
     write_frame(
         &mut send,
         &PullReply {
@@ -490,12 +662,21 @@ pub async fn serve_pull(
             blake3_hash: None,
             modified_unix_ms,
             reason: None,
+            compression: if use_deflate {
+                Some("deflate".into())
+            } else {
+                None
+            },
         },
     )
     .await?;
 
     let mut file = tokio::fs::File::open(&path).await?;
-    let start_offset = req.offset.min(total_bytes);
+    let start_offset = if use_deflate {
+        0
+    } else {
+        req.offset.min(total_bytes)
+    };
     if start_offset > 0 {
         file.seek(std::io::SeekFrom::Start(start_offset)).await?;
     }
@@ -507,7 +688,14 @@ pub async fn serve_pull(
             break;
         }
         limiter.wait_for_bytes(n).await;
-        send.write_all(&buf[..n]).await?;
+        if use_deflate {
+            write_compressed_chunk(&mut send, &buf[..n]).await?;
+        } else {
+            send.write_all(&buf[..n]).await?;
+        }
+    }
+    if use_deflate {
+        send.write_all(&0u32.to_be_bytes()).await?;
     }
     send.finish()?;
     Ok(())
@@ -518,13 +706,34 @@ pub async fn serve_pull(
 pub struct PullHandle {
     pub total_bytes: u64,
     pub modified_unix_ms: u64,
+    pub compression: Option<String>,
     recv: RecvStream,
     bytes_read: u64,
     offset: u64,
+    pending_raw: Vec<u8>,
+    pending_pos: usize,
 }
 
 impl PullHandle {
     pub async fn read_chunk(&mut self, out: &mut [u8]) -> Result<usize> {
+        if self.compression.as_deref() == Some("deflate") {
+            if self.pending_pos >= self.pending_raw.len() {
+                match read_compressed_chunk(&mut self.recv).await? {
+                    Some(chunk) => {
+                        self.pending_raw = chunk;
+                        self.pending_pos = 0;
+                    }
+                    None => return Ok(0),
+                }
+            }
+            let avail = self.pending_raw.len() - self.pending_pos;
+            let n = out.len().min(avail);
+            out[..n].copy_from_slice(&self.pending_raw[self.pending_pos..self.pending_pos + n]);
+            self.pending_pos += n;
+            self.bytes_read += n as u64;
+            return Ok(n);
+        }
+
         let remaining = self.total_bytes.saturating_sub(self.offset + self.bytes_read);
         if remaining == 0 {
             return Ok(0);
@@ -546,6 +755,16 @@ pub async fn open_pull_stream(
     remote_rel_path: String,
     offset: u64,
 ) -> Result<PullHandle> {
+    open_pull_stream_with_options(conn, transfer_id, remote_rel_path, offset, false).await
+}
+
+pub async fn open_pull_stream_with_options(
+    conn: &Connection,
+    transfer_id: String,
+    remote_rel_path: String,
+    offset: u64,
+    accept_compression: bool,
+) -> Result<PullHandle> {
     let (mut send, mut recv) = conn.open_bi().await.context("open pull bi stream")?;
     write_frame(
         &mut send,
@@ -553,6 +772,7 @@ pub async fn open_pull_stream(
             transfer_id,
             rel_path: remote_rel_path,
             offset,
+            accept_compression,
         }),
     )
     .await?;
@@ -571,9 +791,12 @@ pub async fn open_pull_stream(
     Ok(PullHandle {
         total_bytes: reply.total_bytes,
         modified_unix_ms: reply.modified_unix_ms,
+        compression: reply.compression,
         recv,
         bytes_read: 0,
         offset,
+        pending_raw: Vec::new(),
+        pending_pos: 0,
     })
 }
 
@@ -585,6 +808,7 @@ pub async fn pull_file_to_disk(
     transfer_id: String,
     remote_rel_path: String,
     local_dest_path: &Path,
+    enable_compression: bool,
     limiter: &BandwidthLimiter,
     cancel: Arc<AtomicBool>,
     progress_cb: &(dyn Fn(TransferProgress) + Send + Sync),
@@ -601,16 +825,18 @@ pub async fn pull_file_to_disk(
         .map(|m| m.len())
         .unwrap_or(0);
 
-    let mut handle = open_pull_stream(
+    let want_comp = enable_compression && resume_offset == 0 && is_compressible_path(&remote_rel_path);
+    let mut handle = open_pull_stream_with_options(
         conn,
         transfer_id.clone(),
         remote_rel_path.clone(),
         resume_offset,
+        want_comp,
     )
     .await?;
     let total_bytes = handle.total_bytes;
 
-    let actual_offset = if resume_offset > total_bytes {
+    let actual_offset = if resume_offset > total_bytes || handle.compression.as_deref() == Some("deflate") {
         0
     } else {
         resume_offset
@@ -625,8 +851,15 @@ pub async fn pull_file_to_disk(
         f.seek(std::io::SeekFrom::Start(actual_offset)).await?;
         f
     } else {
-        if actual_offset != resume_offset {
-            handle = open_pull_stream(conn, transfer_id.clone(), remote_rel_path.clone(), 0).await?;
+        if actual_offset != resume_offset && handle.compression.is_none() {
+            handle = open_pull_stream_with_options(
+                conn,
+                transfer_id.clone(),
+                remote_rel_path.clone(),
+                0,
+                enable_compression && is_compressible_path(&remote_rel_path),
+            )
+            .await?;
         }
         tokio::fs::File::create(&part_path).await?
     };

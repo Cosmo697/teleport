@@ -70,6 +70,12 @@
           <!-- Title Bar Utility Buttons -->
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
             <Button Classes="titleBtn"
+                    Classes.active="{Binding IsBeamBarVisible}"
+                    Content="⚡"
+                    FontSize="11.5"
+                    ToolTip.Tip="Beam Text or Link to Peer"
+                    Command="{Binding ToggleBeamBarCommand}" />
+            <Button Classes="titleBtn"
                     Classes.active="{Binding IsSplitView}"
                     Content="◫"
                     FontSize="13"
@@ -147,33 +153,111 @@
             </Grid>
           </Border>
 
-          <!-- Instant File Received Banner (Preview / Open / Folder in 1 click) -->
-          <Border Grid.Row="1"
-                  IsVisible="{Binding IsReceivedBannerVisible}"
-                  Background="#24D4AF37"
-                  BorderBrush="#77D4AF37"
-                  BorderThickness="0,0,0,1"
-                  Padding="10,7">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <StackPanel VerticalAlignment="Center" Spacing="1">
-                <TextBlock Text="{Binding LastReceivedFileName, StringFormat='Received: {0}'}"
-                           FontSize="11.5"
-                           FontWeight="SemiBold"
-                           Foreground="#FDF6DC"
-                           TextTrimming="CharacterEllipsis" />
-                <TextBlock Classes="mono"
-                           Text="{Binding LastReceivedSizeLabel}"
-                           FontSize="9.5"
-                           Foreground="#E8C868" />
-              </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                <Button Classes="accentBtn" Content="Preview" Padding="8,3" FontSize="10.5" Command="{Binding PreviewLastReceivedCommand}" />
-                <Button Classes="pillBtn" Content="Open" Padding="7,3" FontSize="10.5" Command="{Binding OpenLastReceivedCommand}" />
-                <Button Classes="pillBtn" Content="Folder" Padding="7,3" FontSize="10.5" Command="{Binding RevealLastReceivedCommand}" />
-                <Button Classes="titleBtn" Content="✕" Width="20" Height="20" FontSize="10" Command="{Binding DismissReceivedBannerCommand}" />
-              </StackPanel>
-            </Grid>
-          </Border>
+          <!-- Action Banners Stack (Beam, Incoming Confirm, New Folder, Received File) -->
+          <StackPanel Grid.Row="1">
+            <!-- Quick Text / Link Beam Input Bar -->
+            <Border IsVisible="{Binding IsBeamBarVisible}"
+                    Background="#22D4AF37"
+                    BorderBrush="#55D4AF37"
+                    BorderThickness="0,0,0,1"
+                    Padding="8,6">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+                <TextBox Classes="portalInput"
+                         Text="{Binding BeamInputText}"
+                         Watermark="Type text or paste URL to beam…"
+                         FontSize="11"
+                         Padding="7,3" />
+                <Button Grid.Column="1" Classes="accentBtn" Content="Beam" Padding="9,3" FontSize="10.5" Command="{Binding SendBeamTextCommand}" />
+                <Button Grid.Column="2" Classes="titleBtn" Content="✕" Width="20" Height="20" FontSize="10" Command="{Binding ToggleBeamBarCommand}" />
+              </Grid>
+            </Border>
+
+            <!-- Received Text / Link Beam Banner -->
+            <Border IsVisible="{Binding IsBeamedTextBannerVisible}"
+                    Background="#2222C55E"
+                    BorderBrush="#5522C55E"
+                    BorderThickness="0,0,0,1"
+                    Padding="10,7">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <StackPanel VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Text="{Binding LastBeamedSender, StringFormat='Beam from {0}'}"
+                             FontSize="10"
+                             FontWeight="SemiBold"
+                             Foreground="#86EFAC" />
+                  <TextBlock Text="{Binding LastBeamedText}"
+                             FontSize="11"
+                             Foreground="#F4F3EE"
+                             TextTrimming="CharacterEllipsis"
+                             MaxLines="2" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <Button Classes="accentBtn" Content="Copy" Padding="8,3" FontSize="10.5" Command="{Binding CopyBeamedTextCommand}" />
+                  <Button Classes="pillBtn" Content="Open" IsVisible="{Binding IsBeamedTextUrl}" Padding="7,3" FontSize="10.5" Command="{Binding OpenBeamedUrlCommand}" />
+                  <Button Classes="pillBtn" Content="Save" Padding="7,3" FontSize="10.5" Command="{Binding SaveBeamedTextCommand}" />
+                  <Button Classes="titleBtn" Content="✕" Width="20" Height="20" FontSize="10" Command="{Binding DismissBeamedTextCommand}" />
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <!-- Incoming Transfer Confirmation Prompt -->
+            <Border IsVisible="{Binding IsIncomingTransferPromptVisible}"
+                    Background="#2AD4AF37"
+                    BorderBrush="#99D4AF37"
+                    BorderThickness="0,0,0,1"
+                    Padding="10,7">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <StackPanel VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Text="INCOMING TRANSFER" FontSize="9.5" FontWeight="SemiBold" Foreground="#E8C868" LetterSpacing="1.0" />
+                  <TextBlock Text="{Binding IncomingTransferSummary}" FontSize="11" Foreground="#FDF6DC" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <Button Classes="accentBtn" Content="Accept" Padding="8,3" FontSize="10.5" Command="{Binding AcceptIncomingTransferCommand}" />
+                  <Button Classes="dangerBtn" Content="Decline" Padding="8,3" FontSize="10.5" Command="{Binding DeclineIncomingTransferCommand}" />
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <!-- Inline New Folder Bar -->
+            <Border IsVisible="{Binding IsNewFolderBarVisible}"
+                    Background="#20FFFFFF"
+                    BorderBrush="#33D4AF37"
+                    BorderThickness="0,0,0,1"
+                    Padding="8,6">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+                <TextBlock Text="{Binding NewFolderPromptLabel}" FontSize="10.5" Foreground="#E8C868" VerticalAlignment="Center" />
+                <TextBox Grid.Column="1" Classes="portalInput" Text="{Binding NewFolderName}" Watermark="Folder name" FontSize="11" Padding="7,3" />
+                <Button Grid.Column="2" Classes="accentBtn" Content="Create" Padding="8,3" FontSize="10.5" Command="{Binding ConfirmNewFolderCommand}" />
+                <Button Grid.Column="3" Classes="titleBtn" Content="✕" Width="20" Height="20" FontSize="10" Command="{Binding CancelNewFolderCommand}" />
+              </Grid>
+            </Border>
+
+            <!-- Instant File Received Banner (Preview / Open / Folder in 1 click) -->
+            <Border IsVisible="{Binding IsReceivedBannerVisible}"
+                    Background="#24D4AF37"
+                    BorderBrush="#77D4AF37"
+                    BorderThickness="0,0,0,1"
+                    Padding="10,7">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <StackPanel VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Text="{Binding LastReceivedFileName, StringFormat='Received: {0}'}"
+                             FontSize="11.5"
+                             FontWeight="SemiBold"
+                             Foreground="#FDF6DC"
+                             TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="mono"
+                             Text="{Binding LastReceivedSizeLabel}"
+                             FontSize="9.5"
+                             Foreground="#E8C868" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                  <Button Classes="accentBtn" Content="Preview" Padding="8,3" FontSize="10.5" Command="{Binding PreviewLastReceivedCommand}" />
+                  <Button Classes="pillBtn" Content="Open" Padding="7,3" FontSize="10.5" Command="{Binding OpenLastReceivedCommand}" />
+                  <Button Classes="pillBtn" Content="Folder" Padding="7,3" FontSize="10.5" Command="{Binding RevealLastReceivedCommand}" />
+                  <Button Classes="titleBtn" Content="✕" Width="20" Height="20" FontSize="10" Command="{Binding DismissReceivedBannerCommand}" />
+                </StackPanel>
+              </Grid>
+            </Border>
+          </StackPanel>
 
           <Grid Grid.Row="2" x:Name="PanesGrid" ColumnDefinitions="*,*">
             <!-- Local / Received Share Pane (Left in Split View, Full in Received Tab) -->
@@ -183,8 +267,8 @@
                     BorderBrush="#18FFFFFF"
                     BorderThickness="0,0,1,0">
               <Grid RowDefinitions="Auto,*">
-                <Border Padding="10,7" BorderBrush="#12FFFFFF" BorderThickness="0,0,0,1">
-                  <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="5">
+                <Border Padding="8,6" BorderBrush="#12FFFFFF" BorderThickness="0,0,0,1">
+                  <Grid ColumnDefinitions="Auto,*,74,Auto,Auto,Auto,Auto" ColumnSpacing="4">
                     <Button Classes="titleBtn"
                             Content="↑"
                             Width="22"
@@ -193,11 +277,19 @@
                             Command="{Binding NavigateLocalUpCommand}"
                             ToolTip.Tip="Up folder" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                      <TextBlock Text="RECEIVED / MINE" FontSize="9.5" FontWeight="SemiBold" Foreground="#E8C868" LetterSpacing="1.1" />
-                      <TextBlock Classes="mono" Text="{Binding LocalBreadcrumb}" FontSize="10.5" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="RECEIVED / MINE" FontSize="9" FontWeight="SemiBold" Foreground="#E8C868" LetterSpacing="1.0" />
+                      <TextBlock Classes="mono" Text="{Binding LocalBreadcrumb}" FontSize="10" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
-                    <Button Grid.Column="2" Classes="titleBtn" Content="⌂" Command="{Binding OpenLocalShareFolderCommand}" ToolTip.Tip="Open this folder in Explorer" />
-                    <Button Grid.Column="3" Classes="titleBtn" Content="↻" Command="{Binding RefreshLocalDirCommand}" ToolTip.Tip="Refresh" />
+                    <TextBox Grid.Column="2"
+                             Classes="portalInput"
+                             Text="{Binding LocalSearchFilter}"
+                             Watermark="Filter..."
+                             Padding="6,2"
+                             FontSize="10.5" />
+                    <Button Grid.Column="3" Classes="pillBtn" Content="{Binding SortModeLabel}" Padding="5,2" FontSize="9.5" Command="{Binding CycleSortModeCommand}" ToolTip.Tip="Cycle sort order (Newest / Name / Size)" />
+                    <Button Grid.Column="4" Classes="titleBtn" Content="+" Width="22" Height="22" FontSize="13" Command="{Binding BeginNewLocalFolderCommand}" ToolTip.Tip="New local folder" />
+                    <Button Grid.Column="5" Classes="titleBtn" Content="⌂" Command="{Binding OpenLocalShareFolderCommand}" ToolTip.Tip="Open this folder in Explorer" />
+                    <Button Grid.Column="6" Classes="titleBtn" Content="↻" Command="{Binding RefreshLocalDirCommand}" ToolTip.Tip="Refresh" />
                   </Grid>
                 </Border>
                 <ScrollViewer Grid.Row="1" Padding="10,8">
@@ -313,9 +405,9 @@
                   IsVisible="{Binding ShowRemotePane}"
                   DragDrop.AllowDrop="True"
                   RowDefinitions="Auto,*">
-              <!-- Remote Breadcrumb + Search Strip -->
-              <Border Padding="10,7" BorderBrush="#12FFFFFF" BorderThickness="0,0,0,1">
-                <Grid ColumnDefinitions="Auto,*,100,Auto" ColumnSpacing="6">
+              <!-- Remote Breadcrumb + Search + Sort + New Folder Strip -->
+              <Border Padding="8,6" BorderBrush="#12FFFFFF" BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="Auto,*,74,Auto,Auto,Auto" ColumnSpacing="4">
                   <Button Classes="titleBtn"
                           Content="↑"
                           Width="22"
@@ -326,7 +418,7 @@
                   <TextBlock Grid.Column="1"
                              Classes="mono"
                              Text="{Binding RemoteBreadcrumb}"
-                             FontSize="11"
+                             FontSize="10.5"
                              Foreground="#CBD5E1"
                              VerticalAlignment="Center"
                              TextTrimming="CharacterEllipsis" />
@@ -334,9 +426,11 @@
                            Classes="portalInput"
                            Text="{Binding SearchFilter}"
                            Watermark="Filter..."
-                           Padding="7,3"
-                           FontSize="11" />
-                  <Button Grid.Column="3"
+                           Padding="6,2"
+                           FontSize="10.5" />
+                  <Button Grid.Column="3" Classes="pillBtn" Content="{Binding SortModeLabel}" Padding="5,2" FontSize="9.5" Command="{Binding CycleSortModeCommand}" ToolTip.Tip="Cycle sort order (Newest / Name / Size)" />
+                  <Button Grid.Column="4" Classes="titleBtn" Content="+" Width="22" Height="22" FontSize="13" Command="{Binding BeginNewRemoteFolderCommand}" ToolTip.Tip="New remote folder" />
+                  <Button Grid.Column="5"
                           Classes="titleBtn"
                           Content="↻"
                           ToolTip.Tip="Refresh remote folder"
@@ -406,11 +500,10 @@
                                             Spacing="2"
                                             HorizontalAlignment="Right"
                                             VerticalAlignment="Top"
-                                            Margin="3"
-                                            IsVisible="{Binding IsFile}">
+                                            Margin="3">
                                   <Button Classes="tileActionBtn"
                                           Content="↓"
-                                          ToolTip.Tip="Pull to my folder (or drag tile straight out to Desktop!)"
+                                          ToolTip.Tip="Pull file or folder (or drag tile straight out to Desktop!)"
                                           Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).QuickPullCommand}"
                                           CommandParameter="{Binding}" />
                                 </StackPanel>
@@ -552,7 +645,7 @@
         <ItemsControl ItemsSource="{Binding ActiveTransfers}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:TransferItemViewModel">
-              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" Margin="0,2">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="6" Margin="0,2">
                 <TextBlock Classes="mono" Text="{Binding DirectionGlyph}" FontSize="12" Foreground="#D4AF37" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" Spacing="3">
                   <TextBlock Text="{Binding FileName}" FontSize="11" Foreground="#F4F3EE" TextTrimming="CharacterEllipsis" />
@@ -561,11 +654,21 @@
                 <TextBlock Grid.Column="2" Classes="mono" Text="{Binding StatsLabel}" FontSize="10" Foreground="#A6A49D" VerticalAlignment="Center" />
                 <Button Grid.Column="3"
                         Classes="titleBtn"
+                        Content="↻"
+                        Width="20"
+                        Height="20"
+                        FontSize="11"
+                        IsVisible="{Binding CanRetry}"
+                        ToolTip.Tip="Retry transfer"
+                        Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).RetryTransferCommand}"
+                        CommandParameter="{Binding}" />
+                <Button Grid.Column="4"
+                        Classes="titleBtn"
                         Content="✕"
                         Width="20"
                         Height="20"
                         FontSize="10"
-                        ToolTip.Tip="Cancel transfer"
+                        ToolTip.Tip="Cancel / dismiss transfer"
                         Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).CancelTransferCommand}"
                         CommandParameter="{Binding}" />
               </Grid>

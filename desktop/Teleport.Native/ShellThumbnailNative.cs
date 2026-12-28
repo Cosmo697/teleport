@@ -179,4 +179,170 @@ public static class ShellThumbnailNative
             if (factory is not null) Marshal.ReleaseComObject(factory);
         }
     }
+
+    public sealed record MediaMetadata(
+        string? Title,
+        string? Artist,
+        string? Album,
+        TimeSpan? Duration,
+        uint? AudioBitrateBps,
+        uint? VideoWidth,
+        uint? VideoHeight)
+    {
+        public string FormatSummary()
+        {
+            var parts = new List<string>();
+            if (VideoWidth is > 0 && VideoHeight is > 0) parts.Add($"{VideoWidth}×{VideoHeight}");
+            if (!string.IsNullOrWhiteSpace(Artist)) parts.Add(Artist);
+            if (!string.IsNullOrWhiteSpace(Album)) parts.Add(Album);
+            if (Duration is { TotalSeconds: >= 0.5 } dur)
+            {
+                parts.Add(dur.TotalHours >= 1
+                    ? $"{(int)dur.TotalHours}:{dur.Minutes:00}:{dur.Seconds:00}"
+                    : $"{dur.Minutes}:{dur.Seconds:00}");
+            }
+            if (AudioBitrateBps is > 0) parts.Add($"{AudioBitrateBps / 1000} kbps");
+            return string.Join(" • ", parts);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROPERTYKEY
+    {
+        public Guid fmtid;
+        public uint pid;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct PROPVARIANT
+    {
+        [FieldOffset(0)] public ushort vt;
+        [FieldOffset(8)] public uint uintVal;
+        [FieldOffset(8)] public ulong ulongVal;
+        [FieldOffset(8)] public IntPtr ptrVal;
+    }
+
+    [ComImport]
+    [Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint cProps);
+        [PreserveSig] int GetAt(uint iProp, out PROPERTYKEY pkey);
+        [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);
+        [PreserveSig] int SetValue(ref PROPERTYKEY key, ref PROPVARIANT propvar);
+        [PreserveSig] int Commit();
+    }
+
+    private static readonly Guid PropertyStoreGuid = new("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
+    private static readonly PROPERTYKEY PKEY_Title = new() { fmtid = new Guid("F29F85E0-4FF9-1068-AB91-08002B27B3D9"), pid = 2 };
+    private static readonly PROPERTYKEY PKEY_Music_Artist = new() { fmtid = new Guid("56A3372E-CE9C-11D2-9F0E-006097C686F6"), pid = 2 };
+    private static readonly PROPERTYKEY PKEY_Music_AlbumTitle = new() { fmtid = new Guid("56A3372E-CE9C-11D2-9F0E-006097C686F6"), pid = 4 };
+    private static readonly PROPERTYKEY PKEY_Media_Duration = new() { fmtid = new Guid("64440490-4C8B-11D1-8B70-080036B11A03"), pid = 3 };
+    private static readonly PROPERTYKEY PKEY_Audio_EncodingBitrate = new() { fmtid = new Guid("64440490-4C8B-11D1-8B70-080036B11A03"), pid = 4 };
+    private static readonly PROPERTYKEY PKEY_Video_FrameWidth = new() { fmtid = new Guid("64440491-4C8B-11D1-8B70-080036B11A03"), pid = 3 };
+    private static readonly PROPERTYKEY PKEY_Video_FrameHeight = new() { fmtid = new Guid("64440491-4C8B-11D1-8B70-080036B11A03"), pid = 4 };
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+    private static extern int SHGetPropertyStoreFromParsingName(
+        string pszPath,
+        IntPtr pbc,
+        uint flags,
+        ref Guid riid,
+        [MarshalAs(UnmanagedType.Interface)] out IPropertyStore ppv);
+
+    [DllImport("ole32.dll", PreserveSig = true)]
+    private static extern int PropVariantClear(ref PROPVARIANT pvar);
+
+    public static MediaMetadata? TryGetMediaMetadata(string fullPath)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath) || !File.Exists(fullPath))
+        {
+            return null;
+        }
+
+        IPropertyStore? store = null;
+        try
+        {
+            Guid iid = PropertyStoreGuid;
+            int hr = SHGetPropertyStoreFromParsingName(Path.GetFullPath(fullPath), IntPtr.Zero, 0 /* GPS_DEFAULT */, ref iid, out store);
+            if (hr != 0 || store is null) return null;
+
+            string? title = ReadStringProp(store, PKEY_Title);
+            string? artist = ReadStringProp(store, PKEY_Music_Artist);
+            string? album = ReadStringProp(store, PKEY_Music_AlbumTitle);
+            ulong? duration100ns = ReadUInt64Prop(store, PKEY_Media_Duration);
+            uint? bitrate = ReadUInt32Prop(store, PKEY_Audio_EncodingBitrate);
+            uint? vidW = ReadUInt32Prop(store, PKEY_Video_FrameWidth);
+            uint? vidH = ReadUInt32Prop(store, PKEY_Video_FrameHeight);
+
+            TimeSpan? duration = duration100ns is > 0 ? TimeSpan.FromTicks((long)duration100ns.Value) : null;
+            if (title is null && artist is null && album is null && duration is null && bitrate is null && vidW is null && vidH is null)
+            {
+                return null;
+            }
+            return new MediaMetadata(title, artist, album, duration, bitrate, vidW, vidH);
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (store is not null) Marshal.ReleaseComObject(store);
+        }
+    }
+
+    private static string? ReadStringProp(IPropertyStore store, PROPERTYKEY key)
+    {
+        var k = key;
+        if (store.GetValue(ref k, out var pv) != 0) return null;
+        try
+        {
+            const ushort VT_LPWSTR = 31;
+            if (pv.vt == VT_LPWSTR && pv.ptrVal != IntPtr.Zero)
+            {
+                return Marshal.PtrToStringUni(pv.ptrVal);
+            }
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            PropVariantClear(ref pv);
+        }
+    }
+
+    private static uint? ReadUInt32Prop(IPropertyStore store, PROPERTYKEY key)
+    {
+        var k = key;
+        if (store.GetValue(ref k, out var pv) != 0) return null;
+        try
+        {
+            const ushort VT_UI4 = 19;
+            return pv.vt == VT_UI4 ? pv.uintVal : null;
+        }
+        finally
+        {
+            PropVariantClear(ref pv);
+        }
+    }
+
+    private static ulong? ReadUInt64Prop(IPropertyStore store, PROPERTYKEY key)
+    {
+        var k = key;
+        if (store.GetValue(ref k, out var pv) != 0) return null;
+        try
+        {
+            const ushort VT_UI8 = 21;
+            return pv.vt == VT_UI8 ? pv.ulongVal : null;
+        }
+        finally
+        {
+            PropVariantClear(ref pv);
+        }
+    }
 }

@@ -12,7 +12,8 @@ public sealed record VirtualFileDescriptor(
     string FileName,
     long FileSize,
     DateTimeOffset LastWriteTime,
-    Func<Stream> OpenStream);
+    Func<Stream> OpenStream,
+    bool IsDirectory = false);
 
 [ComImport]
 [Guid("00000121-0000-0000-C000-000000000046")]
@@ -108,10 +109,13 @@ public sealed class VirtualFileDataObject : System.Runtime.InteropServices.ComTy
     private const uint GMEM_MOVEABLE = 0x0002;
     private const uint GMEM_ZEROINIT = 0x0040;
 
+    private const uint FD_ATTRIBUTES = 0x00000004;
     private const uint FD_WRITESTIME = 0x00000020;
     private const uint FD_FILESIZE = 0x00000040;
     private const uint FD_PROGRESSUI = 0x00004000;
     private const uint FD_UNICODE = 0x80000000;
+    private const uint FILE_ATTRIBUTE_DIRECTORY = 0x00000010;
+    private const uint FILE_ATTRIBUTE_NORMAL = 0x00000080;
 
     private const int S_OK = 0;
     private const int DV_E_FORMATETC = unchecked((int)0x80040064);
@@ -175,7 +179,9 @@ public sealed class VirtualFileDataObject : System.Runtime.InteropServices.ComTy
                 Marshal.ThrowExceptionForHR(DV_E_LINDEX);
             }
             var item = _files[index];
-            var comStream = new LazyManagedComStream(item.FileName, item.FileSize, item.OpenStream);
+            var comStream = item.IsDirectory
+                ? new LazyManagedComStream(item.FileName, 0, () => Stream.Null)
+                : new LazyManagedComStream(item.FileName, item.FileSize, item.OpenStream);
             IntPtr pStream = Marshal.GetComInterfaceForObject(comStream, typeof(IStream));
             medium = new STGMEDIUM
             {
@@ -312,20 +318,26 @@ public sealed class VirtualFileDataObject : System.Runtime.InteropServices.ComTy
                 int entryOffset = 4 + i * FileDescriptorSize;
 
                 // dwFlags (offset 0, uint32)
-                uint flags = FD_FILESIZE | FD_WRITESTIME | FD_PROGRESSUI | FD_UNICODE;
+                uint flags = f.IsDirectory
+                    ? (FD_ATTRIBUTES | FD_WRITESTIME | FD_UNICODE)
+                    : (FD_ATTRIBUTES | FD_FILESIZE | FD_WRITESTIME | FD_PROGRESSUI | FD_UNICODE);
                 Marshal.WriteInt32(basePtr, entryOffset + 0, unchecked((int)flags));
+
+                // dwFileAttributes (offset 36, uint32)
+                uint attrs = f.IsDirectory ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+                Marshal.WriteInt32(basePtr, entryOffset + 36, unchecked((int)attrs));
 
                 // ftLastWriteTime (offset 52, FILETIME = int64)
                 long fileTime = f.LastWriteTime.ToFileTime();
                 Marshal.WriteInt64(basePtr, entryOffset + 52, fileTime);
 
                 // nFileSizeHigh (offset 60, uint32), nFileSizeLow (offset 64, uint32)
-                ulong size = (ulong)Math.Max(0, f.FileSize);
+                ulong size = f.IsDirectory ? 0UL : (ulong)Math.Max(0, f.FileSize);
                 Marshal.WriteInt32(basePtr, entryOffset + 60, unchecked((int)(size >> 32)));
                 Marshal.WriteInt32(basePtr, entryOffset + 64, unchecked((int)(size & 0xFFFFFFFF)));
 
-                // cFileName (offset 72, WCHAR[260])
-                string safeName = Path.GetFileName(f.FileName);
+                // cFileName (offset 72, WCHAR[260]) — preserve nested relative paths for folder drag-out
+                string safeName = SanitizeRelativeDescriptorPath(f.FileName);
                 if (safeName.Length > 259) safeName = safeName[..259];
                 byte[] nameBytes = Encoding.Unicode.GetBytes(safeName + '\0');
                 Marshal.Copy(nameBytes, 0, IntPtr.Add(basePtr, entryOffset + 72), nameBytes.Length);
@@ -337,6 +349,16 @@ public sealed class VirtualFileDataObject : System.Runtime.InteropServices.ComTy
         }
 
         return hGlobal;
+    }
+
+    private static string SanitizeRelativeDescriptorPath(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "file";
+        var segments = raw.Replace('/', '\\')
+            .Split('\\', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(s => s != "." && s != ".." && !s.Contains(':'))
+            .ToArray();
+        return segments.Length == 0 ? "file" : string.Join('\\', segments);
     }
 
     private sealed class EnumFormatEtcImpl : IEnumFORMATETC

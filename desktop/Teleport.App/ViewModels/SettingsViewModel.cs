@@ -52,6 +52,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _showToasts = true;
     [ObservableProperty] private bool _showTrayBadge = true;
 
+    // v0.4.0 Settings: Explorer menu, smart compression, optional @handle directory
+    [ObservableProperty] private bool _enableExplorerContextMenu;
+    [ObservableProperty] private bool _enableCompression = true;
+    [ObservableProperty] private string _directoryUrl = "";
+    [ObservableProperty] private string _myHandle = "";
+    [ObservableProperty] private string _directoryStatusText = "";
+
     // Window & Updates
     [ObservableProperty] private double _portalWidth = 380.0;
     [ObservableProperty] private double _portalHeight = 500.0;
@@ -140,6 +147,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         PortalWidth = Math.Clamp(s.PortalWidth, 340, 900);
         PortalHeight = Math.Clamp(s.PortalHeight, 380, 950);
         UpdateRepo = s.UpdateRepo;
+        EnableCompression = s.EnableCompression;
+        DirectoryUrl = s.DirectoryUrl ?? "";
+        MyHandle = s.MyHandle ?? "";
+        try { EnableExplorerContextMenu = StartupAndProtocolNative.IsExplorerContextMenuEnabled(); } catch { }
         StatusMessage = "";
     }
 
@@ -182,7 +193,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             ShowTrayBadge: ShowTrayBadge,
             PortalWidth: PortalWidth,
             PortalHeight: PortalHeight,
-            UpdateRepo: UpdateRepo.Trim());
+            UpdateRepo: UpdateRepo.Trim(),
+            EnableCompression: EnableCompression,
+            DirectoryUrl: string.IsNullOrWhiteSpace(DirectoryUrl) ? null : DirectoryUrl.Trim(),
+            MyHandle: DirectoryService.NormalizeHandle(MyHandle));
 
         try
         {
@@ -193,6 +207,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 if (!string.IsNullOrEmpty(exe))
                 {
                     StartupAndProtocolNative.SetLaunchOnStartup(saved.LaunchOnStartup, exe);
+                    StartupAndProtocolNative.SetExplorerContextMenu(EnableExplorerContextMenu, exe);
                 }
             }
             catch { }
@@ -253,6 +268,29 @@ public sealed partial class SettingsViewModel : ObservableObject
         catch (Exception ex)
         {
             StatusMessage = $"Diagnostics error: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task RegisterHandleAsync()
+    {
+        try
+        {
+            string? norm = DirectoryService.NormalizeHandle(MyHandle);
+            if (norm is null)
+            {
+                DirectoryStatusText = "Enter a valid handle (2–32 chars, letters/digits/._-).";
+                return;
+            }
+            DirectoryStatusText = $"Registering @{norm}…";
+            var inv = await _client.CreateInviteTicketAsync();
+            await DirectoryService.RegisterHandleAsync(DirectoryUrl, norm, inv.Ticket);
+            MyHandle = norm;
+            DirectoryStatusText = $"Registered @{norm}!";
+        }
+        catch (Exception ex)
+        {
+            DirectoryStatusText = $"Register failed: {ex.Message}";
         }
     }
 

@@ -3,7 +3,7 @@
 ; Compile with: ISCC.exe /DMyAppVersion=0.1.0 installer\Teleport.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.3.0"
+  #define MyAppVersion "0.4.0"
 #endif
 
 #define MyAppName "Teleport"
@@ -34,6 +34,7 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
 Name: "autostart"; Description: "Launch {#MyAppName} in the system tray when Windows starts"; GroupDescription: "Startup:"
+Name: "contextmenu"; Description: "Add ""Send with {#MyAppName}"" to Windows Explorer right-click menu"; GroupDescription: "Integration:"
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -51,6 +52,17 @@ Root: HKCU; Subkey: "Software\Classes\teleport\shell\open\command"; ValueType: s
 
 ; Optional startup-in-tray registration
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Teleport"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Tasks: autostart; Flags: uninsdeletevalue
+
+; Optional Windows Explorer "Send with Teleport" shell menu (HKCU, no elevation needed)
+Root: HKCU; Subkey: "Software\Classes\*\shell\TeleportSend"; ValueType: string; ValueName: ""; ValueData: "Send with Teleport"; Tasks: contextmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\*\shell\TeleportSend"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Send with Teleport"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\*\shell\TeleportSend"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#MyAppExeName}"",0"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\*\shell\TeleportSend\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --send ""%1"""; Tasks: contextmenu
+
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\TeleportSend"; ValueType: string; ValueName: ""; ValueData: "Send with Teleport"; Tasks: contextmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\TeleportSend"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Send with Teleport"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\TeleportSend"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#MyAppExeName}"",0"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\TeleportSend\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --send ""%1"""; Tasks: contextmenu
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent

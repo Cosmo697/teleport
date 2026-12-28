@@ -48,6 +48,41 @@ public static class StartupAndProtocolNative
         using var cmd = root.CreateSubKey(@"shell\open\command");
         cmd?.SetValue(null, $"\"{exePath}\" \"%1\"");
     }
+
+    private const string FileContextMenuKey = @"Software\Classes\*\shell\TeleportSend";
+    private const string DirContextMenuKey = @"Software\Classes\Directory\shell\TeleportSend";
+
+    public static void SetExplorerContextMenu(bool enabled, string exePath)
+    {
+        if (enabled && !string.IsNullOrWhiteSpace(exePath))
+        {
+            RegisterShellEntry(FileContextMenuKey, exePath);
+            RegisterShellEntry(DirContextMenuKey, exePath);
+        }
+        else
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(FileContextMenuKey, throwOnMissingSubKey: false);
+            Registry.CurrentUser.DeleteSubKeyTree(DirContextMenuKey, throwOnMissingSubKey: false);
+        }
+    }
+
+    public static bool IsExplorerContextMenuEnabled()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(FileContextMenuKey);
+        return key is not null;
+    }
+
+    private static void RegisterShellEntry(string subKeyPath, string exePath)
+    {
+        using var root = Registry.CurrentUser.CreateSubKey(subKeyPath);
+        if (root is null) return;
+        root.SetValue(null, "Send with Teleport");
+        root.SetValue("MUIVerb", "Send with Teleport");
+        root.SetValue("Icon", $"\"{exePath}\",0");
+
+        using var cmd = root.CreateSubKey("command");
+        cmd?.SetValue(null, $"\"{exePath}\" --send \"%1\"");
+    }
 }
 
 /// <summary>
