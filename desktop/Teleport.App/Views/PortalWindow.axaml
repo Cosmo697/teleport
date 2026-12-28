@@ -1,0 +1,579 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Teleport.App.ViewModels"
+        xmlns:views="using:Teleport.App.Views"
+        x:Class="Teleport.App.Views.PortalWindow"
+        x:DataType="vm:PortalViewModel"
+        Title="Teleport"
+        Icon="avares://Teleport.App/Assets/teleport.ico"
+        Width="380"
+        Height="500"
+        MinWidth="340"
+        MinHeight="380"
+        SystemDecorations="None"
+        ExtendClientAreaToDecorationsHint="True"
+        TransparencyLevelHint="AcrylicBlur,Mica,Blur,Transparent"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        CanResize="True"
+        Topmost="{Binding IsAlwaysOnTop}">
+  <Border x:Name="OuterShell"
+          CornerRadius="12"
+          Background="{DynamicResource PortalGlassBrush}"
+          BorderBrush="#26FFFFFF"
+          BorderThickness="1"
+          ClipToBounds="True"
+          Opacity="{Binding WindowOpacity}">
+    <Grid RowDefinitions="32,*,Auto">
+      <!-- 1. Custom 32px Slim Title Bar -->
+      <Border Grid.Row="0"
+              Background="#20000000"
+              BorderBrush="#14FFFFFF"
+              BorderThickness="0,0,0,1"
+              Padding="7,0,6,0"
+              PointerPressed="TitleBar_PointerPressed">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <!-- Peer Switcher Pill -->
+          <Button Grid.Column="0"
+                  Background="#1CFFFFFF"
+                  BorderBrush="#20FFFFFF"
+                  BorderThickness="1"
+                  CornerRadius="11"
+                  Padding="7,2"
+                  Height="22"
+                  Cursor="Hand"
+                  ToolTip.Tip="{Binding SelectedPeerTooltip}"
+                  Command="{Binding TogglePeerSwitcherCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <Ellipse Width="7" Height="7" Fill="{Binding SelectedPeerDotBrush}" />
+              <TextBlock Text="{Binding SelectedPeerName}"
+                         FontSize="11.5"
+                         FontWeight="SemiBold"
+                         Foreground="#F1F5F9"
+                         MaxWidth="115"
+                         TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="▾" FontSize="9" Foreground="#94A3B8" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <!-- Telemetry Readout -->
+          <TextBlock Grid.Column="1"
+                     Classes="mono"
+                     Text="{Binding SelectedPeerTelemetry}"
+                     FontSize="10"
+                     Foreground="#E8C868"
+                     VerticalAlignment="Center"
+                     Margin="7,0,4,0"
+                     TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="{Binding SelectedPeerTooltip}" />
+
+          <!-- Title Bar Utility Buttons -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+            <Button Classes="titleBtn"
+                    Classes.active="{Binding IsSplitView}"
+                    Content="◫"
+                    FontSize="13"
+                    ToolTip.Tip="Toggle Split Local / Remote View"
+                    Command="{Binding ToggleSplitViewCommand}" />
+            <Button Classes="titleBtn"
+                    Classes.active="{Binding IsAlwaysOnTop}"
+                    Content="◆"
+                    FontSize="11"
+                    ToolTip.Tip="Pin Always on Top"
+                    Command="{Binding TogglePinCommand}" />
+            <Button Classes="titleBtn"
+                    Content="⌂"
+                    FontSize="13"
+                    ToolTip.Tip="Open Local Share Folder"
+                    Command="{Binding OpenLocalShareFolderCommand}" />
+            <Button Classes="titleBtn"
+                    Classes.stealth="{Binding IsStealthMode}"
+                    Content="◉"
+                    FontSize="12"
+                    ToolTip.Tip="Stealth Mode (Pause Sharing)"
+                    Command="{Binding ToggleStealthCommand}" />
+            <Button Classes="titleBtn"
+                    Classes.active="{Binding IsHistoryOpen}"
+                    Content="≡"
+                    FontSize="13"
+                    ToolTip.Tip="Transfer History"
+                    Command="{Binding ToggleHistoryCommand}" />
+            <Button Classes="titleBtn"
+                    Classes.active="{Binding IsSettingsOpen}"
+                    Content="⚙"
+                    FontSize="12"
+                    ToolTip.Tip="Settings"
+                    Command="{Binding OpenSettingsCommand}" />
+            <Button Classes="titleBtn close"
+                    Content="✕"
+                    FontSize="11"
+                    ToolTip.Tip="Hide to System Tray"
+                    Command="{Binding HideToTrayCommand}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- 2. Main Portal Canvas (Single Remote/Received Tabs or Split View) -->
+      <Grid Grid.Row="1">
+        <Grid IsVisible="{Binding IsNoOverlayOpen}" RowDefinitions="Auto,Auto,*">
+          <!-- Compact Mode Segmented Tabs (Remote <-> Received / Mine) -->
+          <Border Grid.Row="0"
+                  IsVisible="{Binding ShowCompactTabs}"
+                  Background="#18000000"
+                  BorderBrush="#14FFFFFF"
+                  BorderThickness="0,0,0,1"
+                  Padding="8,5">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+              <Button Grid.Column="0"
+                      Classes="tabBtn"
+                      Classes.selected="{Binding IsViewingRemoteTab}"
+                      HorizontalContentAlignment="Center"
+                      Padding="6,4"
+                      FontSize="11"
+                      Content="{Binding RemoteTabTitle}"
+                      Command="{Binding ShowRemoteTabCommand}" />
+              <Button Grid.Column="1"
+                      Classes="tabBtn"
+                      Classes.selected="{Binding IsViewingLocalTab}"
+                      HorizontalContentAlignment="Center"
+                      Padding="6,4"
+                      FontSize="11"
+                      Command="{Binding ShowLocalTabCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                  <TextBlock Text="{Binding LocalTabTitle}" TextTrimming="CharacterEllipsis" />
+                  <Ellipse Width="6" Height="6" Fill="#10B981" IsVisible="{Binding HasNewLocalBadge}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </Grid>
+          </Border>
+
+          <!-- Instant File Received Banner (Preview / Open / Folder in 1 click) -->
+          <Border Grid.Row="1"
+                  IsVisible="{Binding IsReceivedBannerVisible}"
+                  Background="#24D4AF37"
+                  BorderBrush="#77D4AF37"
+                  BorderThickness="0,0,0,1"
+                  Padding="10,7">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <StackPanel VerticalAlignment="Center" Spacing="1">
+                <TextBlock Text="{Binding LastReceivedFileName, StringFormat='Received: {0}'}"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="#FDF6DC"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Classes="mono"
+                           Text="{Binding LastReceivedSizeLabel}"
+                           FontSize="9.5"
+                           Foreground="#E8C868" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <Button Classes="accentBtn" Content="Preview" Padding="8,3" FontSize="10.5" Command="{Binding PreviewLastReceivedCommand}" />
+                <Button Classes="pillBtn" Content="Open" Padding="7,3" FontSize="10.5" Command="{Binding OpenLastReceivedCommand}" />
+                <Button Classes="pillBtn" Content="Folder" Padding="7,3" FontSize="10.5" Command="{Binding RevealLastReceivedCommand}" />
+                <Button Classes="titleBtn" Content="✕" Width="20" Height="20" FontSize="10" Command="{Binding DismissReceivedBannerCommand}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <Grid Grid.Row="2" x:Name="PanesGrid" ColumnDefinitions="*,*">
+            <!-- Local / Received Share Pane (Left in Split View, Full in Received Tab) -->
+            <Border Grid.Column="0"
+                    IsVisible="{Binding ShowLocalPane}"
+                    Background="#14000000"
+                    BorderBrush="#18FFFFFF"
+                    BorderThickness="0,0,1,0">
+              <Grid RowDefinitions="Auto,*">
+                <Border Padding="10,7" BorderBrush="#12FFFFFF" BorderThickness="0,0,0,1">
+                  <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="5">
+                    <Button Classes="titleBtn"
+                            Content="↑"
+                            Width="22"
+                            Height="22"
+                            IsEnabled="{Binding CanNavigateLocalUp}"
+                            Command="{Binding NavigateLocalUpCommand}"
+                            ToolTip.Tip="Up folder" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                      <TextBlock Text="RECEIVED / MINE" FontSize="9.5" FontWeight="SemiBold" Foreground="#E8C868" LetterSpacing="1.1" />
+                      <TextBlock Classes="mono" Text="{Binding LocalBreadcrumb}" FontSize="10.5" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Classes="titleBtn" Content="⌂" Command="{Binding OpenLocalShareFolderCommand}" ToolTip.Tip="Open this folder in Explorer" />
+                    <Button Grid.Column="3" Classes="titleBtn" Content="↻" Command="{Binding RefreshLocalDirCommand}" ToolTip.Tip="Refresh" />
+                  </Grid>
+                </Border>
+                <ScrollViewer Grid.Row="1" Padding="10,8">
+                  <ItemsControl ItemsSource="{Binding LocalEntries}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:FileItemViewModel">
+                        <Border Classes="fileTile"
+                                Classes.selected="{Binding IsSelected}"
+                                ToolTip.Tip="{Binding Name}"
+                                PointerPressed="LocalItem_PointerPressed"
+                                PointerEntered="LocalItem_PointerEntered"
+                                PointerExited="FileItem_PointerExited"
+                                DoubleTapped="LocalItem_DoubleTapped">
+                          <Border.ContextMenu>
+                            <ContextMenu x:DataType="vm:FileItemViewModel">
+                              <MenuItem Header="Preview"
+                                        Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).PreviewLocalItemCommand}"
+                                        CommandParameter="{Binding}" />
+                              <MenuItem Header="Open"
+                                        Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).OpenLocalItemCommand}"
+                                        CommandParameter="{Binding}" />
+                              <MenuItem Header="Show in Folder"
+                                        Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).RevealLocalItemCommand}"
+                                        CommandParameter="{Binding}" />
+                              <MenuItem Header="Copy Full Path"
+                                        Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).CopyLocalPathCommand}"
+                                        CommandParameter="{Binding}" />
+                              <Separator />
+                              <MenuItem Header="Send to Peer"
+                                        Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).QuickPushLocalCommand}"
+                                        CommandParameter="{Binding}" />
+                              <MenuItem Header="Delete Local File"
+                                        Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).DeleteLocalItemCommand}"
+                                        CommandParameter="{Binding}" />
+                            </ContextMenu>
+                          </Border.ContextMenu>
+                          <Grid RowDefinitions="72,*" RowSpacing="5">
+                            <Border Grid.Row="0"
+                                    CornerRadius="7"
+                                    Background="#22000000"
+                                    ClipToBounds="True">
+                              <Grid>
+                                <Image Source="{Binding ThumbnailBitmap}"
+                                       IsVisible="{Binding HasThumbnail}"
+                                       Stretch="UniformToFill" />
+                                <Border Width="42"
+                                        Height="28"
+                                        CornerRadius="6"
+                                        Background="{Binding GlyphBackground}"
+                                        IsVisible="{Binding ShowGlyphFallback}"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center">
+                                  <TextBlock Classes="mono"
+                                             Text="{Binding Glyph}"
+                                             FontSize="10"
+                                             FontWeight="Bold"
+                                             Foreground="{Binding GlyphForeground}"
+                                             HorizontalAlignment="Center"
+                                             VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Orientation="Horizontal"
+                                            Spacing="2"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Top"
+                                            Margin="3">
+                                  <Button Classes="tileActionBtn"
+                                          Content="↗"
+                                          IsVisible="{Binding IsFile}"
+                                          ToolTip.Tip="Open with default app"
+                                          Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).OpenLocalItemCommand}"
+                                          CommandParameter="{Binding}" />
+                                  <Button Classes="tileActionBtn"
+                                          Content="⌂"
+                                          ToolTip.Tip="Show in Folder"
+                                          Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).RevealLocalItemCommand}"
+                                          CommandParameter="{Binding}" />
+                                  <Button Classes="tileActionBtn"
+                                          Content="→"
+                                          ToolTip.Tip="Send to peer"
+                                          Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).QuickPushLocalCommand}"
+                                          CommandParameter="{Binding}" />
+                                </StackPanel>
+                              </Grid>
+                            </Border>
+                            <StackPanel Grid.Row="1" Spacing="1">
+                              <TextBlock Text="{Binding Name}"
+                                         FontSize="10.5"
+                                         FontWeight="Medium"
+                                         Foreground="#F4F3EE"
+                                         TextTrimming="CharacterEllipsis" />
+                              <TextBlock Classes="mono"
+                                         Text="{Binding SizeLabel}"
+                                         FontSize="9"
+                                         Foreground="#A6A49D" />
+                            </StackPanel>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Grid>
+            </Border>
+
+            <!-- Remote Peer Portal Pane (Drag-In & Native Win32 OLE Drag-Out) -->
+            <Grid Grid.Column="1"
+                  x:Name="RemoteDropZone"
+                  IsVisible="{Binding ShowRemotePane}"
+                  DragDrop.AllowDrop="True"
+                  RowDefinitions="Auto,*">
+              <!-- Remote Breadcrumb + Search Strip -->
+              <Border Padding="10,7" BorderBrush="#12FFFFFF" BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="Auto,*,100,Auto" ColumnSpacing="6">
+                  <Button Classes="titleBtn"
+                          Content="↑"
+                          Width="22"
+                          Height="22"
+                          IsEnabled="{Binding CanNavigateRemoteUp}"
+                          Command="{Binding NavigateRemoteUpCommand}"
+                          ToolTip.Tip="Up folder" />
+                  <TextBlock Grid.Column="1"
+                             Classes="mono"
+                             Text="{Binding RemoteBreadcrumb}"
+                             FontSize="11"
+                             Foreground="#CBD5E1"
+                             VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis" />
+                  <TextBox Grid.Column="2"
+                           Classes="portalInput"
+                           Text="{Binding SearchFilter}"
+                           Watermark="Filter..."
+                           Padding="7,3"
+                           FontSize="11" />
+                  <Button Grid.Column="3"
+                          Classes="titleBtn"
+                          Content="↻"
+                          ToolTip.Tip="Refresh remote folder"
+                          Command="{Binding RefreshRemoteDirCommand}" />
+                </Grid>
+              </Border>
+
+              <!-- Remote Files List -->
+              <Grid Grid.Row="1">
+                <ScrollViewer Padding="10,8">
+                  <ItemsControl ItemsSource="{Binding RemoteEntries}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:FileItemViewModel">
+                        <Border Classes="fileTile"
+                                Classes.selected="{Binding IsSelected}"
+                                ToolTip.Tip="{Binding Name}"
+                                PointerEntered="RemoteItem_PointerEntered"
+                                PointerExited="FileItem_PointerExited"
+                                PointerPressed="RemoteItem_PointerPressed"
+                                PointerMoved="RemoteItem_PointerMoved"
+                                PointerReleased="RemoteItem_PointerReleased"
+                                DoubleTapped="RemoteItem_DoubleTapped">
+                          <Border.ContextMenu>
+                            <ContextMenu x:DataType="vm:FileItemViewModel">
+                              <MenuItem Header="Peek / Preview"
+                                        Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).PeekRemoteItemCommand}"
+                                        CommandParameter="{Binding}" />
+                              <MenuItem Header="Pull to My Folder"
+                                        Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).QuickPullCommand}"
+                                        CommandParameter="{Binding}" />
+                              <Separator />
+                              <MenuItem Header="Delete Remote File"
+                                        Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).DeleteRemoteItemCommand}"
+                                        CommandParameter="{Binding}" />
+                            </ContextMenu>
+                          </Border.ContextMenu>
+                          <Grid RowDefinitions="72,*" RowSpacing="5">
+                            <Border Grid.Row="0"
+                                    CornerRadius="7"
+                                    Background="#22000000"
+                                    ClipToBounds="True">
+                              <Grid>
+                                <Image Source="{Binding ThumbnailBitmap}"
+                                       IsVisible="{Binding HasThumbnail}"
+                                       Stretch="UniformToFill" />
+                                <Border Width="42"
+                                        Height="28"
+                                        CornerRadius="6"
+                                        Background="{Binding GlyphBackground}"
+                                        IsVisible="{Binding ShowGlyphFallback}"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center">
+                                  <TextBlock Classes="mono"
+                                             Text="{Binding Glyph}"
+                                             FontSize="10"
+                                             FontWeight="Bold"
+                                             Foreground="{Binding GlyphForeground}"
+                                             HorizontalAlignment="Center"
+                                             VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Orientation="Horizontal"
+                                            Spacing="2"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Top"
+                                            Margin="3"
+                                            IsVisible="{Binding IsFile}">
+                                  <Button Classes="tileActionBtn"
+                                          Content="↓"
+                                          ToolTip.Tip="Pull to my folder (or drag tile straight out to Desktop!)"
+                                          Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).QuickPullCommand}"
+                                          CommandParameter="{Binding}" />
+                                </StackPanel>
+                              </Grid>
+                            </Border>
+                            <StackPanel Grid.Row="1" Spacing="1">
+                              <TextBlock Text="{Binding Name}"
+                                         FontSize="10.5"
+                                         FontWeight="Medium"
+                                         Foreground="#F4F3EE"
+                                         TextTrimming="CharacterEllipsis" />
+                              <TextBlock Classes="mono"
+                                         Text="{Binding SizeLabel}"
+                                         FontSize="9"
+                                         Foreground="#A6A49D" />
+                            </StackPanel>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+
+                <!-- Empty Remote Folder State -->
+                <StackPanel IsVisible="{Binding ShowEmptyRemoteState}"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            Spacing="6"
+                            Margin="24"
+                            IsHitTestVisible="False">
+                  <TextBlock Text="◈" FontSize="28" Foreground="#55D4AF37" HorizontalAlignment="Center" />
+                  <TextBlock Text="Portal is empty" FontSize="13" FontWeight="SemiBold" Foreground="#F4F3EE" HorizontalAlignment="Center" />
+                  <TextBlock Text="Drag files or folders here to teleport them directly to this peer."
+                             FontSize="11.5"
+                             Foreground="#A6A49D"
+                             TextAlignment="Center"
+                             TextWrapping="Wrap"
+                             MaxWidth="240" />
+                </StackPanel>
+
+                <!-- No Peer State -->
+                <StackPanel IsVisible="{Binding ShowNoPeerState}"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            Spacing="10"
+                            Margin="24">
+                  <TextBlock Text="◈" FontSize="32" Foreground="#D4AF37" HorizontalAlignment="Center" />
+                  <TextBlock Text="No peer linked yet" FontSize="14" FontWeight="SemiBold" Foreground="#F4F3EE" HorizontalAlignment="Center" />
+                  <Button Classes="accentBtn" Content="+ Pair a Peer" Command="{Binding TogglePeerSwitcherCommand}" HorizontalAlignment="Center" />
+                </StackPanel>
+
+                <!-- Remote Error Banner -->
+                <Border IsVisible="{Binding RemoteError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Margin="20"
+                        Background="#28F43F5E"
+                        BorderBrush="#55F43F5E"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="12,10">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding RemoteError}" FontSize="11.5" Foreground="#FECDD3" TextWrapping="Wrap" MaxWidth="280" />
+                    <Button Classes="pillBtn" Content="Retry" Command="{Binding RefreshRemoteDirCommand}" HorizontalAlignment="Center" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </Grid>
+          </Grid>
+        </Grid>
+
+        <!-- Luminous Drag-In Drop Overlay (works across both tabs & split view) -->
+        <Border IsVisible="{Binding IsDragOver}"
+                Background="#E6141518"
+                BorderBrush="#D4AF37"
+                BorderThickness="2"
+                CornerRadius="10"
+                Margin="8"
+                IsHitTestVisible="False">
+          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
+            <TextBlock Text="⇪" FontSize="32" Foreground="#D4AF37" HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding DropBannerText}"
+                       FontSize="14"
+                       FontWeight="SemiBold"
+                       Foreground="#FDF6DC"
+                       HorizontalAlignment="Center" />
+            <TextBlock Text="Files &amp; folders stream end-to-end encrypted"
+                       FontSize="11"
+                       Foreground="#E8C868"
+                       HorizontalAlignment="Center" />
+          </StackPanel>
+        </Border>
+
+        <!-- Subtle Transient Status Toast -->
+        <Border IsVisible="{Binding IsStatusToastVisible}"
+                VerticalAlignment="Bottom"
+                HorizontalAlignment="Center"
+                Margin="0,0,0,12"
+                Background="#F01E2025"
+                BorderBrush="#66D4AF37"
+                BorderThickness="1"
+                CornerRadius="14"
+                Padding="12,5"
+                IsHitTestVisible="False">
+          <TextBlock Text="{Binding StatusToastText}" FontSize="11" Foreground="#FDF6DC" />
+        </Border>
+
+        <!-- In-Portal Overlays -->
+        <views:PeerSwitcherView IsVisible="{Binding IsPeerSwitcherOpen}" />
+        <Border IsVisible="{Binding IsSettingsOpen}">
+          <views:SettingsView DataContext="{Binding SettingsVm}" />
+        </Border>
+        <views:HistoryView IsVisible="{Binding IsHistoryOpen}" />
+        <views:PairApprovalView IsVisible="{Binding IsPairApprovalOpen}" />
+        <Border IsVisible="{Binding IsPreviewOpen}">
+          <views:FilePreviewView DataContext="{Binding PreviewVm}" />
+        </Border>
+      </Grid>
+
+      <!-- 3. Bottom Stack: Multi-Select Action Bar + Collapsible Live Transfer Strip -->
+      <StackPanel Grid.Row="2">
+        <Border IsVisible="{Binding HasMultiSelection}"
+                Background="#24D4AF37"
+                BorderBrush="#55D4AF37"
+                BorderThickness="0,1,0,0"
+                Padding="10,5">
+          <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+            <TextBlock Text="{Binding SelectionSummary}" FontSize="11" FontWeight="SemiBold" Foreground="#FDF6DC" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="accentBtn" Content="Send Selected" Padding="8,3" FontSize="10.5" IsVisible="{Binding CanSendSelected}" Command="{Binding SendSelectedLocalCommand}" />
+            <Button Grid.Column="2" Classes="accentBtn" Content="Pull Selected" Padding="8,3" FontSize="10.5" IsVisible="{Binding CanPullSelected}" Command="{Binding PullSelectedRemoteCommand}" />
+            <Button Grid.Column="3" Classes="pillBtn" Content="Clear" Padding="7,3" FontSize="10.5" Command="{Binding ClearSelectionCommand}" />
+          </Grid>
+        </Border>
+        <Border IsVisible="{Binding HasActiveTransfers}"
+                Background="#28000000"
+                BorderBrush="#1AFFFFFF"
+                BorderThickness="0,1,0,0"
+                Padding="10,6">
+        <ItemsControl ItemsSource="{Binding ActiveTransfers}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:TransferItemViewModel">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" Margin="0,2">
+                <TextBlock Classes="mono" Text="{Binding DirectionGlyph}" FontSize="12" Foreground="#D4AF37" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="3">
+                  <TextBlock Text="{Binding FileName}" FontSize="11" Foreground="#F4F3EE" TextTrimming="CharacterEllipsis" />
+                  <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}" Height="4" Foreground="#D4AF37" Background="#24FFFFFF" CornerRadius="2" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="mono" Text="{Binding StatsLabel}" FontSize="10" Foreground="#A6A49D" VerticalAlignment="Center" />
+                <Button Grid.Column="3"
+                        Classes="titleBtn"
+                        Content="✕"
+                        Width="20"
+                        Height="20"
+                        FontSize="10"
+                        ToolTip.Tip="Cancel transfer"
+                        Command="{Binding $parent[Window].((vm:PortalViewModel)DataContext).CancelTransferCommand}"
+                        CommandParameter="{Binding}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        </Border>
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>

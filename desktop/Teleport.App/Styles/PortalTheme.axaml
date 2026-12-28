@@ -1,0 +1,207 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <!-- Matte Graphite Surfaces -->
+    <SolidColorBrush x:Key="PortalGlassBrush" Color="#D616171A" />
+    <SolidColorBrush x:Key="PortalElevatedBrush" Color="#EB1C1E22" />
+    <SolidColorBrush x:Key="PortalCardBrush" Color="#A8222429" />
+    <SolidColorBrush x:Key="PortalCardHoverBrush" Color="#C82B2E35" />
+    <SolidColorBrush x:Key="PortalSubtleBorder" Color="#1FFFFFFF" />
+    <SolidColorBrush x:Key="PortalGlowBorder" Color="#99D4AF37" />
+
+    <!-- Warm Neutral Text -->
+    <SolidColorBrush x:Key="PortalTextPrimary" Color="#F4F3EE" />
+    <SolidColorBrush x:Key="PortalTextSecondary" Color="#A6A49D" />
+    <SolidColorBrush x:Key="PortalTextMuted" Color="#6E6D68" />
+
+    <!-- Burnished Gold & Status Accents -->
+    <SolidColorBrush x:Key="PortalGold" Color="#D4AF37" />
+    <SolidColorBrush x:Key="PortalChampagne" Color="#E8C868" />
+    <SolidColorBrush x:Key="PortalBronze" Color="#B59124" />
+    <SolidColorBrush x:Key="PortalEmerald" Color="#22C55E" />
+    <SolidColorBrush x:Key="PortalAmber" Color="#F59E0B" />
+    <SolidColorBrush x:Key="PortalRose" Color="#E11D48" />
+  </Styles.Resources>
+
+  <!-- Slim 32px title bar icon buttons -->
+  <Style Selector="Button.titleBtn">
+    <Setter Property="Width" Value="24" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Foreground" Value="#A6A49D" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.titleBtn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#24FFFFFF" />
+    <Setter Property="Foreground" Value="#F4F3EE" />
+  </Style>
+  <Style Selector="Button.titleBtn.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="#2ED4AF37" />
+    <Setter Property="Foreground" Value="#E8C868" />
+  </Style>
+  <Style Selector="Button.titleBtn.stealth /template/ ContentPresenter">
+    <Setter Property="Background" Value="#2EF59E0B" />
+    <Setter Property="Foreground" Value="#F59E0B" />
+  </Style>
+  <Style Selector="Button.titleBtn.close:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#CCEF4444" />
+    <Setter Property="Foreground" Value="#FFFFFF" />
+  </Style>
+
+  <!-- Pill action buttons -->
+  <Style Selector="Button.pillBtn">
+    <Setter Property="Background" Value="#1EFFFFFF" />
+    <Setter Property="BorderBrush" Value="#28FFFFFF" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="10,5" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="#F4F3EE" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.pillBtn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#30FFFFFF" />
+    <Setter Property="BorderBrush" Value="#55D4AF37" />
+  </Style>
+
+  <Style Selector="Button.accentBtn">
+    <Setter Property="Background" Value="#D4AF37" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="#11100C" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.accentBtn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#E8C868" />
+  </Style>
+
+  <Style Selector="Button.dangerBtn">
+    <Setter Property="Background" Value="#28E11D48" />
+    <Setter Property="BorderBrush" Value="#55E11D48" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="10,5" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="#FDA4AF" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.dangerBtn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#55E11D48" />
+  </Style>
+
+  <Style Selector="Button.rowActionBtn">
+    <Setter Property="Width" Value="24" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Background" Value="#1EFFFFFF" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Foreground" Value="#A6A49D" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.rowActionBtn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#44D4AF37" />
+    <Setter Property="Foreground" Value="#FDF6DC" />
+  </Style>
+
+  <Style Selector="TextBox.portalInput">
+    <Setter Property="Background" Value="#18FFFFFF" />
+    <Setter Property="BorderBrush" Value="#22FFFFFF" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Foreground" Value="#F4F3EE" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Padding" Value="8,5" />
+  </Style>
+  <Style Selector="TextBox.portalInput:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="#88D4AF37" />
+  </Style>
+
+  <Style Selector="TextBlock.mono">
+    <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace" />
+  </Style>
+
+  <Style Selector="Border.fileRow">
+    <Setter Property="Background" Value="#0AFFFFFF" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="8,6" />
+    <Setter Property="Margin" Value="0,0,0,3" />
+  </Style>
+  <Style Selector="Border.fileRow:pointerover">
+    <Setter Property="Background" Value="#1ED4AF37" />
+    <Setter Property="BorderBrush" Value="#48D4AF37" />
+  </Style>
+
+  <!-- Visual Thumbnail Tile Grid -->
+  <Style Selector="Border.fileTile">
+    <Setter Property="Width" Value="108" />
+    <Setter Property="Height" Value="118" />
+    <Setter Property="Background" Value="#12FFFFFF" />
+    <Setter Property="BorderBrush" Value="#1AFFFFFF" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="6" />
+    <Setter Property="Margin" Value="0,0,7,7" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Border.fileTile:pointerover">
+    <Setter Property="Background" Value="#20D4AF37" />
+    <Setter Property="BorderBrush" Value="#77D4AF37" />
+  </Style>
+  <Style Selector="Border.fileTile.selected">
+    <Setter Property="Background" Value="#34D4AF37" />
+    <Setter Property="BorderBrush" Value="#FFD4AF37" />
+    <Setter Property="BorderThickness" Value="1.5" />
+  </Style>
+
+  <Style Selector="Button.tileActionBtn">
+    <Setter Property="Width" Value="20" />
+    <Setter Property="Height" Value="20" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Background" Value="#CC141518" />
+    <Setter Property="BorderBrush" Value="#33FFFFFF" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Foreground" Value="#F4F3EE" />
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.tileActionBtn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#D4AF37" />
+    <Setter Property="Foreground" Value="#11100C" />
+  </Style>
+
+  <Style Selector="Button.tabBtn">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="#A6A49D" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.tabBtn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#18FFFFFF" />
+    <Setter Property="Foreground" Value="#F4F3EE" />
+  </Style>
+  <Style Selector="Button.tabBtn.selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="#2AD4AF37" />
+    <Setter Property="Foreground" Value="#E8C868" />
+  </Style>
+</Styles>

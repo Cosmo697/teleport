@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Teleport.App.ViewModels"
+             x:Class="Teleport.App.Views.HistoryView"
+             x:DataType="vm:PortalViewModel">
+  <Border Background="#FF141518" Padding="14">
+    <Grid RowDefinitions="Auto,*">
+      <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+        <TextBlock Text="TRANSFER HISTORY"
+                   FontSize="11"
+                   FontWeight="SemiBold"
+                   Foreground="#D4AF37"
+                   LetterSpacing="1.4"
+                   VerticalAlignment="Center" />
+        <Button Grid.Column="1"
+                Classes="titleBtn"
+                Content="✕"
+                Command="{Binding CloseOverlayCommand}" />
+      </Grid>
+
+      <ScrollViewer Grid.Row="1">
+        <ItemsControl ItemsSource="{Binding HistoryItems}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:HistoryItemViewModel">
+              <Border Background="#0EFFFFFF" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="8" Padding="9,7" Margin="0,0,0,5">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                  <TextBlock Classes="mono"
+                             Text="{Binding DirectionGlyph}"
+                             FontSize="13"
+                             Foreground="#D4AF37"
+                             VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Spacing="1">
+                    <TextBlock Text="{Binding FileName}" FontSize="12" FontWeight="SemiBold" Foreground="#F1F5F9" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock Classes="mono" Text="{Binding SizeLabel}" FontSize="10" Foreground="#94A3B8" />
+                      <TextBlock Classes="mono" Text="{Binding StateLabel}" FontSize="10" Foreground="#64748B" />
+                    </StackPanel>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center" IsVisible="{Binding HasLocalFile}">
+                    <Button Classes="rowActionBtn"
+                            Content="◉"
+                            FontSize="11"
+                            ToolTip.Tip="Preview in Teleport"
+                            Command="{Binding $parent[UserControl].((vm:PortalViewModel)DataContext).PreviewHistoryItemCommand}"
+                            CommandParameter="{Binding}" />
+                    <Button Classes="rowActionBtn"
+                            Content="↗"
+                            FontSize="11"
+                            ToolTip.Tip="Open file"
+                            Command="{Binding $parent[UserControl].((vm:PortalViewModel)DataContext).OpenHistoryItemCommand}"
+                            CommandParameter="{Binding}" />
+                    <Button Classes="rowActionBtn"
+                            Content="⌂"
+                            FontSize="12"
+                            ToolTip.Tip="Show in Folder"
+                            Command="{Binding $parent[UserControl].((vm:PortalViewModel)DataContext).RevealHistoryItemCommand}"
+                            CommandParameter="{Binding}" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Grid>
+  </Border>
+</UserControl>

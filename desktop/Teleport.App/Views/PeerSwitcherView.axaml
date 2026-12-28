@@ -1,0 +1,139 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Teleport.App.ViewModels"
+             xmlns:models="using:Teleport.CoreBridge.Models"
+             x:Class="Teleport.App.Views.PeerSwitcherView"
+             x:DataType="vm:PortalViewModel">
+  <Border Background="#FF141518" Padding="14">
+    <Grid RowDefinitions="Auto,*">
+      <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+        <TextBlock Text="PEERS &amp; PAIRING"
+                   FontSize="11"
+                   FontWeight="SemiBold"
+                   Foreground="#D4AF37"
+                   LetterSpacing="1.4"
+                   VerticalAlignment="Center" />
+        <Button Grid.Column="1"
+                Classes="titleBtn"
+                Content="✕"
+                Command="{Binding CloseOverlayCommand}"
+                ToolTip.Tip="Close" />
+      </Grid>
+
+      <ScrollViewer Grid.Row="1">
+        <StackPanel Spacing="12">
+          <!-- Paired contacts -->
+          <StackPanel Spacing="4" IsVisible="{Binding HasPeers}">
+            <TextBlock Text="Connected Contacts" FontSize="11" Foreground="#64748B" Margin="2,0,0,2" />
+            <ItemsControl ItemsSource="{Binding Peers}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:PeerItemViewModel">
+                  <Button Background="#14FFFFFF"
+                          BorderBrush="#1AFFFFFF"
+                          BorderThickness="1"
+                          CornerRadius="8"
+                          Padding="10,7"
+                          Margin="0,0,0,4"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Stretch"
+                          Cursor="Hand"
+                          Command="{Binding $parent[UserControl].((vm:PortalViewModel)DataContext).SelectPeerCommand}"
+                          CommandParameter="{Binding}">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Ellipse Width="8" Height="8" Fill="{Binding StatusDotBrush}" VerticalAlignment="Center" Margin="0,0,9,0" />
+                      <StackPanel Grid.Column="1" Spacing="1">
+                        <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="SemiBold" Foreground="#F1F5F9" />
+                        <TextBlock Text="{Binding FolderSummary}" FontSize="10.5" Foreground="#64748B" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="2"
+                                 Classes="mono"
+                                 Text="{Binding TelemetryLabel}"
+                                 FontSize="10.5"
+                                 Foreground="#94A3B8"
+                                 VerticalAlignment="Center" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <!-- Nearby LAN / Tailscale discovery -->
+          <StackPanel Spacing="4" IsVisible="{Binding HasNearbyPeers}">
+            <TextBlock Text="Nearby on LAN / Mesh" FontSize="11" Foreground="#64748B" Margin="2,0,0,2" />
+            <ItemsControl ItemsSource="{Binding NearbyPeers}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:NearbyPeer">
+                  <Border Background="#1CD4AF37" BorderBrush="#48D4AF37" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,4">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <StackPanel>
+                        <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="SemiBold" Foreground="#FDF6DC" HorizontalAlignment="Left" />
+                        <TextBlock Classes="mono" Text="{Binding EndpointId}" FontSize="10" Foreground="#E8C868" TextTrimming="CharacterEllipsis" MaxWidth="200" HorizontalAlignment="Left" />
+                      </StackPanel>
+                      <Button Grid.Column="1"
+                              Classes="accentBtn"
+                              Content="Pair"
+                              Padding="10,4"
+                              Command="{Binding $parent[UserControl].((vm:PortalViewModel)DataContext).PairWithNearbyCommand}"
+                              CommandParameter="{Binding}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <!-- Share My Invite Code -->
+          <Border Background="#10FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="9" Padding="10">
+            <StackPanel Spacing="7">
+              <TextBlock Text="Invite a Friend (Works Anywhere)" FontSize="11.5" FontWeight="SemiBold" Foreground="#E2E8F0" />
+              <TextBox Classes="portalInput mono"
+                       Text="{Binding MyInviteTicket}"
+                       IsReadOnly="True"
+                       FontSize="10.5"
+                       Watermark="Generating invite ticket..." />
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Classes="accentBtn" Content="Copy Invite Link" Command="{Binding CopyMyInviteCommand}" />
+                <Button Classes="pillBtn" Content="New Code" Command="{Binding RefreshInviteTicketCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Paste Friend Invite Code -->
+          <Border Background="#10FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="9" Padding="10">
+            <StackPanel Spacing="7">
+              <TextBlock Text="Join Using Invite Link" FontSize="11.5" FontWeight="SemiBold" Foreground="#E2E8F0" />
+              <TextBox Classes="portalInput mono"
+                       Text="{Binding PasteTicketText}"
+                       FontSize="10.5"
+                       Watermark="teleport://pair/..." />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <StackPanel Spacing="3">
+                  <TextBlock Text="Folder Mapping" FontSize="10" Foreground="#94A3B8" />
+                  <ComboBox ItemsSource="{Binding FolderChoices}"
+                            SelectedValue="{Binding PairFolderKind}"
+                            SelectedValueBinding="{Binding Value, DataType=vm:PortalChoice}"
+                            HorizontalAlignment="Stretch"
+                            FontSize="11" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="3">
+                  <TextBlock Text="Permission" FontSize="10" Foreground="#94A3B8" />
+                  <ComboBox ItemsSource="{Binding PermissionChoices}"
+                            SelectedValue="{Binding PairPermission}"
+                            SelectedValueBinding="{Binding Value, DataType=vm:PortalChoice}"
+                            HorizontalAlignment="Stretch"
+                            FontSize="11" />
+                </StackPanel>
+              </Grid>
+              <Button Classes="accentBtn"
+                      Content="Connect &amp; Pair"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      Command="{Binding PairWithPasteTicketCommand}" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </Border>
+</UserControl>

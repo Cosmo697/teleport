@@ -1,0 +1,116 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Teleport.App.ViewModels"
+             x:Class="Teleport.App.Views.FilePreviewView"
+             x:DataType="vm:FilePreviewViewModel">
+  <Border Background="#FF141518" Padding="12">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <!-- Top Bar -->
+      <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10" ColumnSpacing="8">
+        <StackPanel Spacing="1">
+          <TextBlock Text="{Binding FileName}"
+                     FontSize="13"
+                     FontWeight="SemiBold"
+                     Foreground="#F4F3EE"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock Classes="mono"
+                     Text="{Binding MetaLabel}"
+                     FontSize="10"
+                     Foreground="#E8C868" />
+        </StackPanel>
+        <Button Grid.Column="1"
+                Classes="titleBtn"
+                Content="✕"
+                Command="{Binding CloseCommand}"
+                ToolTip.Tip="Close preview" />
+      </Grid>
+
+      <!-- Preview Surface -->
+      <Border Grid.Row="1"
+              Background="#14000000"
+              BorderBrush="#1AFFFFFF"
+              BorderThickness="1"
+              CornerRadius="10"
+              ClipToBounds="True">
+        <Grid>
+          <!-- Image Preview -->
+          <Image Source="{Binding ImageBitmap}"
+                 IsVisible="{Binding IsImageMode}"
+                 Stretch="Uniform"
+                 Margin="8" />
+
+          <!-- Text / Code Preview -->
+          <ScrollViewer IsVisible="{Binding IsTextMode}" Padding="10">
+            <TextBox Text="{Binding TextContent}"
+                     IsReadOnly="True"
+                     AcceptsReturn="True"
+                     TextWrapping="NoWrap"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     FontFamily="Cascadia Mono, Consolas, monospace"
+                     FontSize="11"
+                     Foreground="#E2E8F0" />
+          </ScrollViewer>
+
+          <!-- Generic Metadata Fallback -->
+          <StackPanel IsVisible="{Binding IsGenericMode}"
+                      VerticalAlignment="Center"
+                      HorizontalAlignment="Center"
+                      Spacing="8"
+                      Margin="20">
+            <TextBlock Text="◈" FontSize="28" Foreground="#55D4AF37" HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding FileName}"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       Foreground="#E2E8F0"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       MaxWidth="260" />
+            <TextBlock Classes="mono"
+                       Text="{Binding SizeLabel}"
+                       FontSize="11"
+                       Foreground="#94A3B8"
+                       HorizontalAlignment="Center" />
+            <TextBlock Classes="mono"
+                       Text="{Binding LocalPath}"
+                       FontSize="9.5"
+                       Foreground="#64748B"
+                       IsVisible="{Binding IsLocalFile}"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       MaxWidth="300" />
+            <TextBlock Text="{Binding ErrorMessage}"
+                       IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       FontSize="11"
+                       Foreground="#FDA4AF"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       MaxWidth="280" />
+          </StackPanel>
+
+          <!-- Loading -->
+          <TextBlock Text="Loading preview…"
+                     IsVisible="{Binding IsLoading}"
+                     FontSize="12"
+                     Foreground="#E8C868"
+                     VerticalAlignment="Center"
+                     HorizontalAlignment="Center" />
+        </Grid>
+      </Border>
+
+      <!-- Bottom Action Bar -->
+      <Grid Grid.Row="2" Margin="0,10,0,0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsLocalFile}">
+          <Button Classes="accentBtn" Content="Open" Command="{Binding OpenExternalCommand}" />
+          <Button Classes="pillBtn" Content="Show in Folder" Command="{Binding RevealInFolderCommand}" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsRemoteFile}">
+          <Button Classes="accentBtn" Content="Save to My Folder" Command="{Binding SaveRemoteCommand}" />
+        </StackPanel>
+
+        <Button Grid.Column="1" Classes="pillBtn" Content="Back" Command="{Binding CloseCommand}" />
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

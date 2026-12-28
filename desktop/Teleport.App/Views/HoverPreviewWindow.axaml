@@ -1,0 +1,115 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Teleport.App.Views.HoverPreviewWindow"
+        Title="Teleport Preview"
+        Width="304"
+        SizeToContent="Height"
+        SystemDecorations="None"
+        ExtendClientAreaToDecorationsHint="True"
+        TransparencyLevelHint="AcrylicBlur,Mica,Blur,Transparent"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Focusable="False"
+        IsHitTestVisible="False"
+        Topmost="True"
+        CanResize="False">
+  <Border CornerRadius="12"
+          Background="#F0141518"
+          BorderBrush="#58D4AF37"
+          BorderThickness="1"
+          Padding="8"
+          ClipToBounds="True">
+    <StackPanel Spacing="7">
+      <!-- Media Surface -->
+      <Border x:Name="MediaFrame"
+              Background="#18000000"
+              BorderBrush="#1AFFFFFF"
+              BorderThickness="1"
+              CornerRadius="8"
+              ClipToBounds="True"
+              MinHeight="96">
+        <Grid>
+          <!-- Image / Video Thumbnail -->
+          <Image x:Name="PreviewImage"
+                 IsVisible="False"
+                 MaxWidth="286"
+                 MaxHeight="210"
+                 Stretch="Uniform"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center" />
+
+          <!-- Media Card Placeholder (Audio / Remote Video / Large Remote Image) -->
+          <StackPanel x:Name="MediaCardPanel"
+                      IsVisible="False"
+                      VerticalAlignment="Center"
+                      HorizontalAlignment="Center"
+                      Spacing="5"
+                      Margin="18">
+            <Border Width="54"
+                    Height="36"
+                    CornerRadius="8"
+                    Background="#28D4AF37"
+                    BorderBrush="#58D4AF37"
+                    BorderThickness="1"
+                    HorizontalAlignment="Center">
+              <TextBlock x:Name="CardGlyph"
+                         Classes="mono"
+                         Text="VID"
+                         FontSize="13"
+                         FontWeight="Bold"
+                         Foreground="#E8C868"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+            </Border>
+            <TextBlock x:Name="CardSubtitle"
+                       FontSize="11"
+                       Foreground="#A6A49D"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       MaxWidth="230" />
+          </StackPanel>
+
+          <!-- Loading Indicator -->
+          <TextBlock x:Name="LoadingLabel"
+                     IsVisible="False"
+                     Text="Loading remote preview…"
+                     FontSize="11"
+                     Foreground="#E8C868"
+                     VerticalAlignment="Center"
+                     HorizontalAlignment="Center"
+                     Margin="16" />
+        </Grid>
+      </Border>
+
+      <!-- Compact Footer -->
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <StackPanel Spacing="1">
+          <TextBlock x:Name="TitleLabel"
+                     FontSize="11.5"
+                     FontWeight="SemiBold"
+                     Foreground="#F1F5F9"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock x:Name="MetaLabel"
+                     Classes="mono"
+                     FontSize="9.5"
+                     Foreground="#94A3B8"
+                     TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <Border x:Name="BadgeBorder"
+                Grid.Column="1"
+                CornerRadius="6"
+                Padding="6,2"
+                VerticalAlignment="Center"
+                Background="#2410B981">
+          <TextBlock x:Name="BadgeLabel"
+                     Classes="mono"
+                     Text="LOCAL"
+                     FontSize="9"
+                     FontWeight="Bold"
+                     Foreground="#6EE7B7" />
+        </Border>
+      </Grid>
+    </StackPanel>
+  </Border>
+</Window>

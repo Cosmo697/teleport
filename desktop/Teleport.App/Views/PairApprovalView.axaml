@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Teleport.App.ViewModels"
+             x:Class="Teleport.App.Views.PairApprovalView"
+             x:DataType="vm:PortalViewModel">
+  <Border Background="#FF141518" Padding="18">
+    <StackPanel VerticalAlignment="Center" Spacing="12">
+      <Border Background="#22D4AF37" BorderBrush="#66D4AF37" BorderThickness="1" CornerRadius="10" Padding="12">
+        <StackPanel Spacing="4">
+          <TextBlock Text="INCOMING PAIR REQUEST"
+                     FontSize="10.5"
+                     FontWeight="SemiBold"
+                     Foreground="#D4AF37"
+                     LetterSpacing="1.4" />
+          <TextBlock Text="{Binding PendingPair.DisplayName}"
+                     FontSize="18"
+                     FontWeight="Bold"
+                     Foreground="#F4F3EE" />
+          <TextBlock Classes="mono"
+                     Text="{Binding PendingPair.SasCode, StringFormat='Verification Code: {0}'}"
+                     FontSize="13"
+                     Foreground="#E8C868"
+                     Margin="0,4,0,0" />
+        </StackPanel>
+      </Border>
+
+      <StackPanel Spacing="5">
+        <TextBlock Text="Choose Share Folder Mapping" FontSize="11.5" Foreground="#CBD5E1" />
+        <ComboBox ItemsSource="{Binding FolderChoices}"
+                  SelectedValue="{Binding ApprovalFolderKind}"
+                  SelectedValueBinding="{Binding Value, DataType=vm:PortalChoice}"
+                  HorizontalAlignment="Stretch" />
+      </StackPanel>
+
+      <StackPanel Spacing="5">
+        <TextBlock Text="Permission Level" FontSize="11.5" Foreground="#CBD5E1" />
+        <ComboBox ItemsSource="{Binding PermissionChoices}"
+                  SelectedValue="{Binding ApprovalPermission}"
+                  SelectedValueBinding="{Binding Value, DataType=vm:PortalChoice}"
+                  HorizontalAlignment="Stretch" />
+      </StackPanel>
+
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="10" Margin="0,6,0,0">
+        <Button Classes="dangerBtn"
+                Content="Decline"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                Command="{Binding RejectPendingPairCommand}" />
+        <Button Grid.Column="1"
+                Classes="accentBtn"
+                Content="Accept &amp; Link"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                Command="{Binding AcceptPendingPairCommand}" />
+      </Grid>
+    </StackPanel>
+  </Border>
+</UserControl>

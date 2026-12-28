@@ -1,0 +1,190 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Teleport.App.ViewModels"
+             x:Class="Teleport.App.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <Border Background="#FF141518" Padding="12">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <!-- Header -->
+      <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock Text="SETTINGS"
+                     FontSize="11"
+                     FontWeight="SemiBold"
+                     Foreground="#D4AF37"
+                     LetterSpacing="1.4"
+                     VerticalAlignment="Center" />
+          <TextBlock Classes="mono"
+                     Text="{Binding VersionLabel}"
+                     FontSize="10"
+                     Foreground="#64748B"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="titleBtn" Content="✕" Command="{Binding CloseCommand}" />
+      </Grid>
+
+      <!-- Tab Rail + Content -->
+      <Grid Grid.Row="1" ColumnDefinitions="108,*">
+        <StackPanel Spacing="3" Margin="0,0,8,0">
+          <Button Classes="tabBtn" Classes.selected="{Binding IsGeneralTab}" Content="General" Command="{Binding SelectTabCommand}" CommandParameter="general" />
+          <Button Classes="tabBtn" Classes.selected="{Binding IsStorageTab}" Content="Storage" Command="{Binding SelectTabCommand}" CommandParameter="storage" />
+          <Button Classes="tabBtn" Classes.selected="{Binding IsNetworkTab}" Content="Network" Command="{Binding SelectTabCommand}" CommandParameter="network" />
+          <Button Classes="tabBtn" Classes.selected="{Binding IsSecurityTab}" Content="Peers &amp; Sec" Command="{Binding SelectTabCommand}" CommandParameter="security" />
+          <Button Classes="tabBtn" Classes.selected="{Binding IsNotificationsTab}" Content="Alerts" Command="{Binding SelectTabCommand}" CommandParameter="notifications" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Column="1" Padding="4,0,6,0">
+          <StackPanel Spacing="10">
+            <!-- General -->
+            <StackPanel Spacing="9" IsVisible="{Binding IsGeneralTab}">
+              <StackPanel Spacing="3">
+                <TextBlock Text="Display Name" FontSize="11" Foreground="#94A3B8" />
+                <TextBox Classes="portalInput" Text="{Binding DisplayName}" />
+              </StackPanel>
+              <StackPanel Spacing="3">
+                <TextBlock Text="Corner Anchor" FontSize="11" Foreground="#94A3B8" />
+                <ComboBox ItemsSource="{Binding CornerOptions}" SelectedItem="{Binding CornerAnchor}" HorizontalAlignment="Stretch" FontSize="12" />
+              </StackPanel>
+              <StackPanel Spacing="3">
+                <TextBlock Text="Global Summon Hotkey" FontSize="11" Foreground="#94A3B8" />
+                <TextBox Classes="portalInput mono" Text="{Binding GlobalHotkey}" Watermark="Ctrl+Shift+T" />
+              </StackPanel>
+              <StackPanel Spacing="3">
+                <TextBlock Text="{Binding WindowOpacity, StringFormat='Glass Opacity: {0:P0}'}" FontSize="11" Foreground="#94A3B8" />
+                <Slider Minimum="0.50" Maximum="1.0" Value="{Binding WindowOpacity}" TickFrequency="0.05" />
+              </StackPanel>
+              <CheckBox Content="Always on top by default" IsChecked="{Binding AlwaysOnTop}" FontSize="12" Foreground="#CBD5E1" />
+              <CheckBox Content="Launch on Windows startup" IsChecked="{Binding LaunchOnStartup}" FontSize="12" Foreground="#CBD5E1" />
+              <Button Classes="pillBtn" Content="Register teleport:// Link Handler" Command="{Binding RegisterUriProtocolCommand}" />
+              <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="8" Padding="9" Margin="0,4,0,0">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="UPDATES (GITHUB RELEASES)" FontSize="9.5" FontWeight="SemiBold" Foreground="#D4AF37" LetterSpacing="1.1" />
+                  <TextBox Classes="portalInput mono" Text="{Binding UpdateRepo}" FontSize="10.5" Watermark="owner/teleport" />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button Classes="pillBtn" Content="Check for Updates" Command="{Binding CheckForUpdatesCommand}" />
+                    <Button Classes="accentBtn" Content="Download &amp; Install" IsVisible="{Binding IsUpdateAvailable}" Command="{Binding DownloadAndInstallUpdateCommand}" />
+                  </StackPanel>
+                  <ProgressBar Minimum="0" Maximum="100" Value="{Binding UpdateProgress}" IsVisible="{Binding IsDownloadingUpdate}" Height="4" Foreground="#D4AF37" Background="#24FFFFFF" CornerRadius="2" />
+                  <TextBlock Text="{Binding UpdateStatusText}" IsVisible="{Binding UpdateStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" FontSize="10.5" Foreground="#E8C868" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <!-- Storage -->
+            <StackPanel Spacing="9" IsVisible="{Binding IsStorageTab}">
+              <StackPanel Spacing="3">
+                <TextBlock Text="Local Share Folder" FontSize="11" Foreground="#94A3B8" />
+                <TextBox Classes="portalInput mono" Text="{Binding ShareRoot}" FontSize="10.5" />
+              </StackPanel>
+              <StackPanel Spacing="3">
+                <TextBlock Text="Quick-Pull Destination" FontSize="11" Foreground="#94A3B8" />
+                <TextBox Classes="portalInput mono" Text="{Binding PullDestination}" FontSize="10.5" />
+              </StackPanel>
+              <StackPanel Spacing="3">
+                <TextBlock Text="Conflict Policy" FontSize="11" Foreground="#94A3B8" />
+                <ComboBox ItemsSource="{Binding ConflictOptions}" SelectedItem="{Binding ConflictPolicy}" HorizontalAlignment="Stretch" FontSize="12" />
+              </StackPanel>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <StackPanel Spacing="3">
+                  <TextBlock Text="Max File (MB, 0=∞)" FontSize="10.5" Foreground="#94A3B8" />
+                  <NumericUpDown Minimum="0" Maximum="1000000" Value="{Binding MaxFileSizeMb}" FormatString="0" FontSize="11.5" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="3">
+                  <TextBlock Text="Quota (MB, 0=∞)" FontSize="10.5" Foreground="#94A3B8" />
+                  <NumericUpDown Minimum="0" Maximum="1000000" Value="{Binding QuotaMb}" FormatString="0" FontSize="11.5" />
+                </StackPanel>
+              </Grid>
+              <StackPanel Spacing="3">
+                <TextBlock Text="Auto-Cleanup Days (0 = Off)" FontSize="11" Foreground="#94A3B8" />
+                <NumericUpDown Minimum="0" Maximum="3650" Value="{Binding AutoCleanupDays}" FormatString="0" FontSize="11.5" />
+              </StackPanel>
+              <CheckBox Content="Show hidden dotfiles" IsChecked="{Binding ShowHiddenFiles}" FontSize="12" Foreground="#CBD5E1" />
+            </StackPanel>
+
+            <!-- Network -->
+            <StackPanel Spacing="9" IsVisible="{Binding IsNetworkTab}">
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <StackPanel Spacing="3">
+                  <TextBlock Text="Upload Cap (KB/s)" FontSize="10.5" Foreground="#94A3B8" />
+                  <NumericUpDown Minimum="0" Maximum="10000000" Value="{Binding UploadLimitKbps}" FormatString="0" FontSize="11.5" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="3">
+                  <TextBlock Text="Download Cap (KB/s)" FontSize="10.5" Foreground="#94A3B8" />
+                  <NumericUpDown Minimum="0" Maximum="10000000" Value="{Binding DownloadLimitKbps}" FormatString="0" FontSize="11.5" />
+                </StackPanel>
+              </Grid>
+              <CheckBox Content="Enable LAN / Tailscale mDNS discovery" IsChecked="{Binding EnableMdns}" FontSize="12" Foreground="#CBD5E1" />
+              <CheckBox Content="Allow encrypted relay fallback (NAT traversal)" IsChecked="{Binding AllowRelay}" FontSize="12" Foreground="#CBD5E1" />
+              <CheckBox Content="Allow peers to delete files in my share" IsChecked="{Binding AllowDelete}" FontSize="12" Foreground="#CBD5E1" />
+              <StackPanel Spacing="3">
+                <TextBlock Text="Custom Self-Hosted Relay URL (optional)" FontSize="11" Foreground="#94A3B8" />
+                <TextBox Classes="portalInput mono" Text="{Binding CustomRelayUrl}" FontSize="10.5" Watermark="https://relay.yourdomain.com" />
+              </StackPanel>
+              <Button Classes="pillBtn" Content="Export Diagnostics Bundle" Command="{Binding ExportDiagnosticsCommand}" />
+            </StackPanel>
+
+            <!-- Peers & Security -->
+            <StackPanel Spacing="9" IsVisible="{Binding IsSecurityTab}">
+              <StackPanel Spacing="3">
+                <TextBlock Text="My Endpoint ID" FontSize="11" Foreground="#94A3B8" />
+                <TextBox Classes="portalInput mono" Text="{Binding SelfEndpointId}" IsReadOnly="True" FontSize="10" />
+              </StackPanel>
+              <CheckBox Content="Stealth Mode (pause sharing &amp; hide folder)" IsChecked="{Binding StealthMode}" FontSize="12" Foreground="#FCD34D" />
+              <CheckBox Content="Require confirmation for incoming files" IsChecked="{Binding RequireIncomingConfirm}" FontSize="12" Foreground="#CBD5E1" />
+              <StackPanel Spacing="3">
+                <TextBlock Text="Blocked Extensions (comma-separated)" FontSize="11" Foreground="#94A3B8" />
+                <TextBox Classes="portalInput mono" Text="{Binding BlockedExtensionsText}" Watermark="exe, bat, ps1, scr" />
+              </StackPanel>
+              <TextBlock Text="Paired Peers" FontSize="11" Foreground="#64748B" Margin="0,4,0,0" />
+              <ItemsControl ItemsSource="{Binding Peers}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:PeerItemViewModel">
+                    <Border Background="#12FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="7" Padding="8,6" Margin="0,0,0,4">
+                      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+                        <StackPanel>
+                          <TextBlock Text="{Binding DisplayName}" FontSize="11.5" FontWeight="SemiBold" Foreground="#F1F5F9" />
+                          <TextBlock Text="{Binding FolderSummary}" FontSize="9.5" Foreground="#64748B" />
+                        </StackPanel>
+                        <Button Grid.Column="1"
+                                Classes="pillBtn"
+                                Content="{Binding PermissionLabel}"
+                                Padding="7,3"
+                                FontSize="10"
+                                Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).CyclePeerPermissionCommand}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="Click to cycle permission" />
+                        <Button Grid.Column="2"
+                                Classes="dangerBtn"
+                                Content="✕"
+                                Padding="6,3"
+                                FontSize="10"
+                                Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).RemovePeerCommand}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="Unpair peer" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
+            <!-- Notifications -->
+            <StackPanel Spacing="9" IsVisible="{Binding IsNotificationsTab}">
+              <CheckBox Content="Play subtle portal sound cues" IsChecked="{Binding PlaySounds}" FontSize="12" Foreground="#CBD5E1" />
+              <CheckBox Content="Show toast alerts when portal is hidden" IsChecked="{Binding ShowToasts}" FontSize="12" Foreground="#CBD5E1" />
+              <CheckBox Content="Show unread dot on system tray icon" IsChecked="{Binding ShowTrayBadge}" FontSize="12" Foreground="#CBD5E1" />
+              <Button Classes="pillBtn" Content="Test Portal Chime" Command="{Binding TestSoundCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+
+      <!-- Footer -->
+      <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="0,10,0,0" ColumnSpacing="8">
+        <TextBlock Text="{Binding StatusMessage}" FontSize="11" Foreground="#E8C868" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Classes="pillBtn" Content="Close" Command="{Binding CloseCommand}" />
+        <Button Grid.Column="2" Classes="accentBtn" Content="Save Settings" Command="{Binding SaveCommand}" />
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

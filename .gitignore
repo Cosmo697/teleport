@@ -1,0 +1,31 @@
+# Rust build artifacts
+core/target/
+**/*.rs.bk
+
+# .NET build artifacts
+desktop/**/bin/
+desktop/**/obj/
+.vs/
+*.user
+*.suo
+
+# Staged native DLLs (rebuilt by scripts/dev.ps1)
+desktop/Teleport.CoreBridge/runtimes/win-x64/native/*.dll
+
+# Release artifacts
+dist/
+
+# Local dev / test state
+.teleport-data/
+.teleport-share/
+*.part
+*.db
+*.db-wal
+*.db-shm
+*.dpapi
+
+# OS / Editor
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
